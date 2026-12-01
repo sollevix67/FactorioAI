@@ -369,12 +369,39 @@ def _take_wrong(crew, name: str, x: float, y: float, d: str, belt_type: str | No
     return took
 
 
+def _drop_standing(crew, site, todo: list[dict]) -> list[dict]:
+    """A bus site's gaps whose very piece is on the ground already come off the list (and onto its record of what
+    stands); the rest are returned. Run 20261201-132334: a new segment's bus lay found its pieces standing from the
+    old segment's bus, called 2249 of them holes, and the repair would have tried each one."""
+    try:
+        ents, seen = look_tiles(crew, [_tile((float(g["x"]), float(g["y"]))) for g in todo], walk=True)
+    except Exception:  # noqa: BLE001 - no look: every gap is tried
+        return todo
+    keep = []
+    for g in todo:
+        x, y = float(g["x"]), float(g["y"])
+        if _tile((x, y)) in seen and not g.get("placed") and stands(ents, g["name"], x, y, g.get("dir"), g.get("type")):
+            site.params["gaps"].remove(g)
+            k = [g["name"], round(x * 2) / 2, round(y * 2) / 2]
+            if k not in site.params.setdefault("placed", []):
+                site.params["placed"].append(k)
+            continue
+        keep.append(g)
+    if not site.params.get("gaps"):
+        site.params.pop("gaps", None)
+    return keep
+
+
 def repair(crew, site) -> tuple[int, list[str]]:
     """Place a site's pending gaps. Returns (placed, notes on what is still open)."""
     todo = pending(site)
     if not todo:
         return 0, []
     w = crew.w
+    if site.kind == "bus":
+        todo = _drop_standing(crew, site, todo)
+        if not todo:
+            return 0, []
     need: dict[str, int] = {}
     for g in todo:
         if not g.get("placed"):

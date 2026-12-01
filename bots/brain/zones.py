@@ -4158,6 +4158,7 @@ def lay_bus(crew, n: int, items, extra=()) -> str:
                     short.add(nm)
                     continue
                 steps.append(s)
+        steps = _skip_standing(crew, site, steps, done)
         kit = dict(Counter(s.name for s in steps))
         if kit:
             with crew.w.step("unlock"):
@@ -4244,6 +4245,32 @@ def bus_reach(z, seg, blocks) -> int | None:
                 return None
             far = max(far, g)
     return far + BUS_REACH_PAST
+
+
+def _skip_standing(crew, site, steps, done: set) -> list:
+    """The steps whose piece is not on the ground yet; the ones standing go onto the bus site's record (no kit, no
+    placing). Run 20261201-132334: segment 3's bus, most of it standing from segment 1's, gathered 3171 belts and
+    called 2249 standing pieces holes."""
+    if len(steps) < 8:
+        return steps
+    from .gaps import look_tiles, stands
+    try:
+        ents, seen = look_tiles(crew, [(math.floor(s.x), math.floor(s.y)) for s in steps])
+    except Exception:  # noqa: BLE001 - no look: place them all, a standing one counts as placed (place_steps)
+        return steps
+    out = []
+    for s in steps:
+        if (math.floor(s.x), math.floor(s.y)) in seen and stands(ents, s.name, float(s.x), float(s.y), s.direction,
+                                                                 getattr(s, "belt_type", None)):
+            k = step_key(s)
+            done.add(k)
+            site.params.setdefault("placed", []).append(list(k))
+            site.entities.append((s.name, s.x, s.y, s.direction))
+            if s.kind == "pole":
+                site.poles.append(tuple(s.tiles[0]))
+            continue
+        out.append(s)
+    return out
 
 
 def bus_reach_items(z, seg, blocks) -> dict[str, int] | None:

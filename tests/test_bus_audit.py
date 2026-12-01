@@ -99,3 +99,17 @@ def test_a_planned_piece_already_on_the_ground_counts_as_placed_not_as_a_gap(mon
     done = set()
     placed, failed, gp = zones.place_steps(w, [st], done)
     assert (placed, failed, gp) == (1, [], []) and zones.step_key(st) in done
+
+
+def test_a_bus_repair_drops_the_holes_whose_piece_already_stands(monkeypatch):
+    """Run 20261201-132334: a new segment's bus lay called 2249 standing pieces holes."""
+    base = Base()
+    bus = base.add(Site("bus", {"segment": 3, "placed": [], "gaps": [
+        {"name": "transport-belt", "x": 1.5, "y": 1.5, "dir": "east", "tries": 0},
+        {"name": "transport-belt", "x": 2.5, "y": 1.5, "dir": "east", "tries": 0}]}, (0, 0)))
+    ground = [{"name": "transport-belt", "x": 1.5, "y": 1.5, "direction": "east"}]
+    monkeypatch.setattr(gaps, "look_tiles", lambda c, tiles, walk=False: (ground, set(tiles)))
+    crew = SimpleNamespace(w=SimpleNamespace(pos=(0.0, 0.0)), base=base)
+    left = gaps._drop_standing(crew, bus, gaps.pending(bus))
+    assert [(g["x"], g["y"]) for g in left] == [(2.5, 1.5)]
+    assert bus.params["placed"] == [["transport-belt", 1.5, 1.5]]
