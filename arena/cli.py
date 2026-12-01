@@ -430,6 +430,13 @@ def cmd_catalog(args) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    # the bot's output goes to a log file through the Windows console's code page (cp1252): one "≈" in a decider's
+    # note crashed a factory build after 7.7 game minutes (run 20261201-132334). UTF-8, and never a crash on a sign
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001 - a stream that cannot be reconfigured (a test capture): as it is
+            pass
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     for noisy in ("httpx", "httpx2", "httpcore"):        # one line per API call buries the bot's own output
         logging.getLogger(noisy).setLevel(logging.WARNING)

@@ -861,7 +861,7 @@ class SmelterColumn(Module):
         product = PRODUCT.get(r, r) if into != "chest" else r
         fur = self.furnace(w, p)
         if fur == ELECTRIC_FURNACE:                    # (fewer than asked would be obtainable: burners all the same)
-            fur = burner_furnace(getattr(w, "kn", None))
+            fur = burner_furnace(getattr(w, "kn", None), w, n)
         for k in range(n):
             self._burner_unit(w, site, bx, by, k, fys, into, fur, product)
         for g in gaps:                              # a line column's pole rows: its belts run on through them

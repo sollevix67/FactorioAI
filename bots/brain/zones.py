@@ -2252,6 +2252,7 @@ def _design_segment(z: Zones, n: int, kit, fp, growth: bool = False, skip: froze
     linear = keep_all(z, n)
     targets: dict[str, float] = {}
     prev_by_key = {b.key: b for b in (prev.blocks if prev is not None else []) if b.ok and not b.growth}
+    prev_copies = {b.key: b for b in (prev.blocks if prev is not None else []) if b.ok and b.growth}
     plan = [(s, False) for s in specs]
     if growth:                             # copies for the spare slots the era's own blocks leave free
         plan += [(s, True) for s in growth_specs([s for s in specs if s.id not in skip],
@@ -2289,13 +2290,21 @@ def _design_segment(z: Zones, n: int, kit, fp, growth: bool = False, skip: froze
             seg.blocks.append(SegBlock(key, old.spec, old.slot, old.wd, n=n))
             used.add(old.slot.id)
             continue
-        saved = z.saved_design(key) if not grow else None
-        if saved is not None and saved[0].id not in used and (linear or abs(
+        old_copy = prev_copies.get(key) if grow else None
+        if old_copy is not None and key in built_prev and old_copy.slot.id not in used:
+            # a copy that was built stands as it is, its design, slot and ports (run 20261201-132334: segment 2
+            # reworked the gear and circuit copies built minutes before, only because they were copies)
+            seg.blocks.append(SegBlock(key, old_copy.spec, old_copy.slot, old_copy.wd, n=n, growth=True))
+            used.add(old_copy.slot.id)
+            continue
+        built_here = key in ((z.opened.get(n) or {}).get("built") or {}) or key in built_prev
+        saved = z.saved_design(key) if (not grow or built_here) else None
+        if saved is not None and saved[0].id not in used and (linear or built_here or abs(
                 float(saved[2] or 0) - float(spec.per_s)) <= 0.02 * float(spec.per_s)):
             # the block stands: its own design, as it was built, in its slot (the block memory). A plan worked out
-            # again after a restart, or a later era's plan, holds exactly what stands there
+            # again after a restart, or a later era's plan, holds exactly what stands there (a copy too)
             slot, des = saved[0], saved[1]
-            seg.blocks.append(SegBlock(key, spec, slot, des.to_world(slot.rect, slot.side), n=n))
+            seg.blocks.append(SegBlock(key, spec, slot, des.to_world(slot.rect, slot.side), n=n, growth=grow))
             used.add(slot.id)
             if linear and saved[2] and float(spec.per_s) > 1.02 * float(saved[2]):
                 targets[key] = float(spec.per_s)        # built for less: it grows toward this plan's rate
@@ -2833,11 +2842,37 @@ def order_check(crew, z, now: float) -> str:
         goals = [input_goal(f["item"], 15.0, why, crew)]
     if not goals:
         return ""
-    ok = [g for g in goals if _propose(crew, g)]
-    if ok:
+    moved = [g for g in goals if _promote(crew, g)]
+    ok = [g for g in goals if g not in moved and _propose(crew, g)]
+    if ok or moved:
         asked[f["key"]] = now
-        return f"zones: build order step {f['n']} ({f['key']}) queued"
+        return f"zones: build order step {f['n']} ({f['key']}) " + ("moved up from the plan queue" if moved else "queued")
     return ""
+
+
+def _promote(crew, goal: dict) -> bool:
+    """The build order's step is in the plan queue already (a decider asked for the same thing): it moves to the
+    urgent queue, so it goes next and does not wait behind every fix. Run 20261201-132334: the labs (step 3) sat in
+    the plan queue as the strategist's research_station goal from minute 126 to 223 while urgent fixes ran, and the
+    zones' own proposal of them merged into it and stayed there."""
+    try:
+        from .agenda import _target
+    except Exception:  # noqa: BLE001
+        return False
+    plan = getattr(crew, "plan_queue", None)
+    urgent = getattr(crew, "urgent", None)
+    if not plan or urgent is None:
+        return False
+    t = _target(goal)
+    i = next((k for k, g in enumerate(plan) if _target(g) == t), None)
+    if i is None:
+        return False
+    g = plan.pop(i)
+    reflex = str(goal.get("reflex") or "")
+    if reflex and reflex not in str(g.get("reflex") or ""):
+        g = {**g, "reflex": (str(g.get("reflex")) + "; " if g.get("reflex") else "") + reflex}
+    urgent.append(g)
+    return True
 
 
 FEEDER_ASK_MIN = 20.0     # a feeder block's factory goal is proposed again at most this often
@@ -3348,20 +3383,93 @@ BUS_AUDIT_MIN = 10.0      # game minutes between two looks at the bus around the
 BUS_AUDIT_REACH = 16      # tiles round a slot block's port whose planned bus pieces one look checks
 
 
-def bus_audit(crew) -> list[str]:
-    """A slot factory that starves (or whose output backs up) while its ports count as fed: one look at the ground
-    round its ports, and every bus piece the plan puts there that is not on the ground is a gap (gaps.record on the
-    bus site; the rule floor's gap alert orders the repair). The plan says exactly which piece goes on which tile,
-    so nothing is guessed (the general belt-hole audit skips the floorplan: a guessed bridge once joined iron into
-    cable). Run 20261130-150303: viewers saw a hole in the bus's iron line to the gear factory; its port counted as
-    fed, red science starved for gears, and no part of the bot saw it."""
+BUS_CHECK_MIN = 20.0      # game minutes between two looks over the whole laid bus (bus_check)
+
+
+def _bus_plan(crew, z, n: int):
+    """(bus site, steps that should stand) for live segment n: every piece of each fully laid network, and the
+    pieces a partly laid one has placed so far."""
+    bsite = bus_site(crew, n)
+    if bsite is None:
+        return None, []
+    laid = set(bsite.params.get("laid") or [])
+    partial = set(bsite.params.get("partial") or [])
+    placed = {tuple(k) for k in bsite.params.get("placed") or []}
+    out = []
+    for nm, job in z.segment(n).jobs().items():
+        item = nm.split(":", 1)[1]
+        if item not in laid:
+            continue
+        for st in job:
+            if item not in partial or step_key(st) in placed:
+                out.append(st)
+    return bsite, out
+
+
+def _missing(crew, steps, walk: bool) -> tuple[list, int]:
+    """The planned steps not on the ground (only among the tiles looked at), and how many were looked at."""
+    from .gaps import look_tiles, stands
+    if not steps:
+        return [], 0
+    ents, seen = look_tiles(crew, [(math.floor(st.x), math.floor(st.y)) for st in steps], walk=walk)
+    looked = [st for st in steps if (math.floor(st.x), math.floor(st.y)) in seen]
+    return [st for st in looked if not stands(ents, st.name, float(st.x), float(st.y), st.direction,
+                                              getattr(st, "belt_type", None))], len(looked)
+
+
+def _bus_gaps(bsite, missing, why: str) -> int:
+    from .gaps import record
+    return record(bsite, [{"name": st.name, "x": st.x, "y": st.y, "dir": st.direction, "tries": 0, "why": why,
+                           **({"type": st.belt_type} if getattr(st, "belt_type", None) else {}),
+                           **({"recipe": st.recipe} if getattr(st, "recipe", None) else {})} for st in missing])
+
+
+def bus_check(crew, walk: bool = False, site_id=None) -> list[str]:
+    """The whole laid bus against its plan: every planned piece of a laid network that is not on the ground is a gap
+    on the bus site (repair places it, exactly as planned: name, direction, underground type). Looks in windows, so a
+    line of any length is covered; `walk` goes out to windows beyond observe range (a repair), else they wait for the
+    next pass. Run 20261201-132334: a missing underground on the gear line starved red science from minute 213 on;
+    the bus repair the overseer ordered said "nothing to repair", because it only knew the holes on record."""
     z = getattr(crew, "zones", None)
     if not ENABLED or z is None or not getattr(z, "opened", None):
         return []
-    from .gaps import WAITING, _look, record
+    notes = []
+    for n in (z.live() if hasattr(z, "live") else []):
+        try:
+            bsite, steps = _bus_plan(crew, z, n)
+        except Exception:  # noqa: BLE001 - no plan at hand: nothing to compare with
+            continue
+        if bsite is None or (site_id is not None and bsite.id != site_id):
+            continue
+        try:
+            miss, looked = _missing(crew, steps, walk)
+        except Exception:  # noqa: BLE001 - a look that failed: the next pass looks again
+            continue
+        new = _bus_gaps(bsite, miss, "missing on the ground (bus check against the plan)") if miss else 0
+        if new:
+            notes.append(f"segment {n}'s bus: {new} planned piece(s) missing on the ground (first: {miss[0].name} "
+                         f"at ({miss[0].x}, {miss[0].y})): queued for repair")
+    return notes
+
+
+def bus_audit(crew) -> list[str]:
+    """The bus checked against its plan: around a slot factory that starves (or whose output backs up) while its
+    ports count as fed, its items' whole lines; and every BUS_CHECK_MIN the whole laid bus (bus_check). Each planned
+    piece not on the ground is a gap (gaps.record on the bus site; the rule floor's gap alert orders the repair). The
+    plan says exactly which piece goes on which tile, so nothing is guessed (the general belt-hole audit skips the
+    floorplan: a guessed bridge once joined iron into cable). Run 20261130-150303: viewers saw a hole in the bus's
+    iron line to the gear factory; its port counted as fed, red science starved for gears, and no part of the bot saw
+    it. Run 20261201-132334: the look at a whole line was one observe, refused as too big, so no audit ever ran."""
+    z = getattr(crew, "zones", None)
+    if not ENABLED or z is None or not getattr(z, "opened", None):
+        return []
+    from .gaps import WAITING
     now = crew._minute() if hasattr(crew, "_minute") else 0.0
     seen = z.__dict__.setdefault("bus_audit_at", {})
     notes = []
+    if now - z.__dict__.get("bus_check_at", -1e9) >= BUS_CHECK_MIN:
+        z.bus_check_at = now
+        notes += bus_check(crew)
     for s in list(crew.base.sites):
         key = (s.params or {}).get("segment_block")
         h = s.health or {}
@@ -3375,47 +3483,53 @@ def bus_audit(crew) -> list[str]:
             continue                                     # an unfed port: the link step's job, not a hole
         if now - seen.get(s.id, -1e9) < BUS_AUDIT_MIN:
             continue
-        seen[s.id] = now
         blk = z.block_by_key(key)
         if blk is None:
             continue
+        items = {p["item"] for p in blk.ports or []
+                 if p.get("item") and ((p.get("io") == "in") == starving or (starving and backed))}
+        looked_all = True
         for n in z.live():
-            bsite = bus_site(crew, n)
+            try:
+                bsite, steps = _bus_plan(crew, z, n)
+            except Exception:  # noqa: BLE001
+                continue
             if bsite is None:
                 continue
-            laid = set(bsite.params.get("laid") or [])
-            jobs = z.segment(n).jobs()
-            for p in blk.ports or []:
-                if (p.get("io") == "in") != starving and not (starving and backed):
-                    continue                             # starving: its inputs; backed up: its output
-                c = tuple(p["tile"])
-                # the port item's whole line (the hole that starved gear block 23 stood 17 tiles upstream of
-                # its port, just past the old 16-tile look), the poles near the port
-                near = [st for nm, job in jobs.items()
-                        if (nm == f"bus:{p['item']}" and p["item"] in laid) or nm == "bus:poles"
-                        for st in job if nm != "bus:poles" or math.dist((st.x, st.y), c) <= BUS_AUDIT_REACH]
-                if not near:
-                    continue
-                try:
-                    ents = _look(crew, [(math.floor(st.x), math.floor(st.y)) for st in near])
-                except Exception:  # noqa: BLE001 - out of sight from here: the next pass looks again
-                    seen.pop(s.id, None)
-                    continue
-                have = {(e.get("name"), round(float(e["x"]) * 2) / 2, round(float(e["y"]) * 2) / 2)
-                        for e in ents if "x" in e and "y" in e}
-                missing = [st for st in near if (st.name, round(st.x * 2) / 2, round(st.y * 2) / 2) not in have]
-                if not missing:
-                    continue
-                gaps = [{"name": st.name, "x": st.x, "y": st.y, "dir": st.direction, "tries": 0,
-                         "why": f"missing on the ground near {key}'s {p['item']} port (bus audit)",
-                         **({"type": st.belt_type} if getattr(st, "belt_type", None) else {}),
-                         **({"recipe": st.recipe} if getattr(st, "recipe", None) else {})} for st in missing]
-                new = record(bsite, gaps)
-                if new:
-                    notes.append(f"segment {n}'s bus: {new} planned piece(s) missing near site {s.id}'s "
-                                 f"{p['item']} port ({'starving' if starving else 'output backed up'}): queued "
-                                 "for repair")
+            ports_at = [tuple(p["tile"]) for p in blk.ports or []]
+            # the port items' whole lines (the hole that starved gear block 23 stood 17 tiles upstream of its port),
+            # the poles near the ports
+            near = [st for st in steps
+                    if any(f"bus:{i}" in _jobs_of(z, n, st) for i in items)
+                    or (st.name.endswith("electric-pole") and any(math.dist((st.x, st.y), c) <= BUS_AUDIT_REACH
+                                                                  for c in ports_at))]
+            try:
+                miss, looked = _missing(crew, near, walk=False)
+            except Exception:  # noqa: BLE001 - out of sight from here: the next pass looks again
+                looked_all = False
+                continue
+            if looked < len(near):
+                looked_all = False
+            new = _bus_gaps(bsite, miss, f"missing on the ground on {key}'s lines (bus audit)") if miss else 0
+            if new:
+                notes.append(f"segment {n}'s bus: {new} planned piece(s) missing on site {s.id}'s lines "
+                             f"({'starving' if starving else 'output backed up'}): queued for repair")
+        if looked_all:
+            seen[s.id] = now
     return notes
+
+
+def _jobs_of(z, n: int, st) -> set[str]:
+    """The bus networks a planned step belongs to (cached per segment plan)."""
+    seg = z.segment(n)
+    idx = seg.__dict__.get("_step_jobs")
+    if idx is None:
+        idx = {}
+        for nm, job in seg.jobs().items():
+            for s2 in job:
+                idx.setdefault(step_key(s2), set()).add(nm)
+        seg.__dict__["_step_jobs"] = idx
+    return idx.get(step_key(st), set())
 
 
 def replan_breaks(crew, z, old: int, seg) -> list[str]:
@@ -3926,6 +4040,16 @@ def step_key(s) -> tuple:
     return (s.name, round(s.x * 2) / 2, round(s.y * 2) / 2)
 
 
+def _already_there(w, s) -> bool:
+    """Does this planned piece stand on the ground already (same name, place, direction, underground type)?"""
+    from .gaps import stands
+    try:
+        d = w.observe(3, x=s.x, y=s.y, include=["entities"])
+    except Exception:  # noqa: BLE001 - no look from here: not known to stand
+        return False
+    return stands(d.get("entities") or [], s.name, float(s.x), float(s.y), s.direction, s.belt_type)
+
+
 def place_steps(w, steps, done: set | None = None, on_placed=None) -> tuple[int, list[str], list[dict]]:
     """Place atlas build steps one by one: (placed, failures, gaps). Steps whose key is in `done` are skipped
     (a resumed job) and every step placed is added to it. A building the game refuses is a gap (fab.build's
@@ -3952,9 +4076,13 @@ def place_steps(w, steps, done: set | None = None, on_placed=None) -> tuple[int,
             else:
                 w.place(s.name, s.x, s.y, s.direction, tiles)
         except ab.BuildError as exc:
-            failed.append(f"{s.name} at ({s.x}, {s.y}): {str(exc)[:120]}")
-            gaps.append(_gap(s.name, s.x, s.y, s.direction, str(exc), recipe=s.recipe, type=s.belt_type))
-            continue
+            if not _already_there(w, s):
+                failed.append(f"{s.name} at ({s.x}, {s.y}): {str(exc)[:120]}")
+                gaps.append(_gap(s.name, s.x, s.y, s.direction, str(exc), recipe=s.recipe, type=s.belt_type))
+                continue
+            # the very piece stands already (a repair put it there, or an earlier lay): it counts as placed. Run
+            # 20261201-132334: a bus lay found its own underground in the way, called it a hole, and the deciders,
+            # told the bus was cut there, picked the working piece up
         placed += 1
         if done is not None:
             done.add(k)
@@ -4016,14 +4144,17 @@ def lay_bus(crew, n: int, items, extra=()) -> str:
         if switched:
             msg = "; ".join(switched) + "; "
         done = {tuple(k) for k in site.params.setdefault("placed", [])}
-        reach = bus_reach(z, seg, list(z.active_blocks(n, extra)) + list(extra))
+        reach = bus_reach_items(z, seg, list(z.active_blocks(n, extra)) + list(extra))
         short: set[str] = set()                  # networks laid only as far as the standing blocks need
         steps = []
         for nm in todo:
+            item = nm.split(":", 1)[1]
+            far = None if reach is None else (max(reach.values(), default=0) if item == "poles"
+                                              else reach.get(item, -1))
             for s in jobs[nm]:
                 if step_key(s) in done:
                     continue
-                if reach is not None and _step_along(seg, s) > reach:
+                if far is not None and _step_along(seg, s) > far:
                     short.add(nm)
                     continue
                 steps.append(s)
@@ -4113,6 +4244,26 @@ def bus_reach(z, seg, blocks) -> int | None:
                 return None
             far = max(far, g)
     return far + BUS_REACH_PAST
+
+
+def bus_reach_items(z, seg, blocks) -> dict[str, int] | None:
+    """Per bus item, how far along the spine its line must reach: BUS_REACH_PAST beyond the farthest port of a
+    standing block that takes or gives that item (an item no standing block touches: not laid yet). None: lay every
+    piece (an older floorplan, partial laying off, a port off the spine). Run 20261201-132334: the labs stand at the
+    spine's far end, so one reach for all lines laid every plate, gear and circuit line the whole way (3171 belts)
+    for blocks that did not stand."""
+    if bus_reach(z, seg, blocks) is None:
+        return None
+    out: dict[str, int] = {}
+    for b in blocks:
+        for p in (b.ports or []):
+            g = _along_of(seg, p["tile"])
+            if g is None:
+                return None
+            item = p.get("item")
+            if item:
+                out[item] = max(out.get(item, 0), g + BUS_REACH_PAST)
+    return out
 
 
 def oil_built(crew) -> bool:

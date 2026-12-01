@@ -69,7 +69,11 @@ def grow_power(crew, site, engines: int = 2) -> str:
     if site.kind != "steam_power":
         raise BuildError(f"site {site.id} is a {site.kind}, not a steam station")
     w = crew.w
-    belt = sp.belt_fed(site)
+    from .modules import coal_belts_ready
+    # a new boiler gets a belt port of its own whenever coal can come by belt, also on a station still fed by hand:
+    # run 20261201-132334 grew station 9 to 3 boilers while it was hand-fed, the coal belt later reached only the
+    # first chest (the others had no free side left), and the two hand-fed boilers ran dry again and again
+    belt = sp.belt_fed(site) or coal_belts_ready(crew.kn)
     added, boilers, ports, why = 0, 0, [], ""
     while added < engines:
         room = sp.room(crew.kn, crew.base, site)

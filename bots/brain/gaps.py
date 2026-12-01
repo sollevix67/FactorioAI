@@ -89,14 +89,70 @@ def _feed_ends(site) -> list[Tile]:
             and pt.get("end")]
 
 
+LOOK_RADIUS = 44              # one look's radius: inside the level's observe radius (freeplay-open: 48)
+
+
+def _windows(tiles: list[Tile], r: int = LOOK_RADIUS) -> list[tuple[float, float, int, list[Tile]]]:
+    """Tiles split into square windows that one look each covers: (x, y, radius, tiles), nearest-first order is the
+    caller's. A long bus line is many windows (run 20261201-132334: one look at the gear line was refused as "too
+    big", every audit gave up, and a hole cut red science off for 170 minutes)."""
+    side = 2 * r - 8
+    cells: dict[tuple[int, int], list[Tile]] = {}
+    for t in tiles:
+        cells.setdefault((math.floor(t[0] / side), math.floor(t[1] / side)), []).append(t)
+    out = []
+    for ts in cells.values():
+        xs, ys = [t[0] for t in ts], [t[1] for t in ts]
+        cx, cy = (min(xs) + max(xs)) / 2 + 0.5, (min(ys) + max(ys)) / 2 + 0.5
+        rad = int(max(max(xs) - min(xs), max(ys) - min(ys)) / 2) + 4
+        out.append((cx, cy, min(rad, r + 4), ts))
+    return out
+
+
+def look_tiles(crew, tiles: list[Tile], walk: bool = False) -> tuple[list[dict], set[Tile]]:
+    """Every entity on these tiles, however far apart they are: one look per window. A window out of the level's
+    observe range is walked to when `walk`, else left out. Returns (entities, the tiles that were looked at)."""
+    w = crew.w
+    ents: dict[tuple, dict] = {}
+    seen: set[Tile] = set()
+    rng = max(0.0, float(getattr(w, "observe_range", 60)) - 2)
+    wins = _windows(list(dict.fromkeys(tiles)))
+    pos = getattr(w, "pos", None)
+    far = (lambda c: math.dist(c, pos)) if pos is not None else (lambda c: 0.0)
+    for cx, cy, rad, ts in sorted(wins, key=lambda v: far((v[0], v[1]))):
+        if far((cx, cy)) > rng:
+            if not walk:
+                continue
+            w.near(cx, cy, dist=8)
+        d = w.observe(rad, x=cx, y=cy, include=["entities", "obstacles"], belts=True)
+        for e in d.get("entities") or []:
+            ents[(e.get("name"), e.get("x"), e.get("y"))] = e
+        seen.update(ts)
+    return list(ents.values()), seen
+
+
 def _look(crew, tiles: list[Tile]) -> list[dict]:
-    xs, ys = [t[0] for t in tiles], [t[1] for t in tiles]
-    r = int(max(max(xs) - min(xs), max(ys) - min(ys)) / 2) + 4
-    if r > 64:
-        raise BuildError("site too big for one look")
-    d = crew.w.observe(r, x=(min(xs) + max(xs)) / 2 + 0.5, y=(min(ys) + max(ys)) / 2 + 0.5,
-                       include=["entities", "obstacles"], belts=True)
-    return d.get("entities") or []
+    """Every entity on these tiles (all of them looked at, or BuildError)."""
+    ents, seen = look_tiles(crew, tiles)
+    if len(seen) < len(set(tiles)):
+        raise BuildError("part of the site is out of observe range from here")
+    return ents
+
+
+def stands(entities: list[dict], name: str, x: float, y: float, direction: str | None = None,
+           belt_type: str | None = None) -> bool:
+    """Is this very building on the ground (same name and position; same direction and underground type when
+    given)?"""
+    for e in entities:
+        if e.get("name") != name or abs(float(e.get("x", 1e9)) - x) > 0.26 or abs(float(e.get("y", 1e9)) - y) > 0.26:
+            continue
+        if direction and name not in ("small-electric-pole", "medium-electric-pole", "big-electric-pole",
+                                      "substation", "iron-chest", "wooden-chest", "steel-chest")                 and e.get("direction") and e.get("direction") != direction:
+            continue
+        if belt_type and e.get("belt_type") and e.get("belt_type") != belt_type:
+            continue
+        return True
+    return False
 
 
 def holes(w, site, entities: list[dict]) -> list[dict]:
@@ -293,6 +349,26 @@ def alerts(crew) -> list[dict]:
     return out
 
 
+def _take_wrong(crew, name: str, x: float, y: float, d: str, belt_type: str | None) -> bool:
+    """A bus piece's tile holds a belt or underground that is not the planned one (wrong way or type: a hand-placed
+    stand-in, run 20261201-132334): take it up so the planned piece can go down. True when something was taken."""
+    w = crew.w
+    try:
+        ents = w.observe(2, x=x, y=y, include=["entities"]).get("entities") or []
+    except Exception:  # noqa: BLE001
+        return False
+    took = False
+    for e in ents:
+        if math.floor(float(e.get("x", 1e9))) != math.floor(x) or math.floor(float(e.get("y", 1e9))) != math.floor(y):
+            continue
+        if e.get("name") not in ("transport-belt", "underground-belt", "fast-transport-belt", "fast-underground-belt"):
+            return False                     # something else stands there: not ours to move
+        if stands([e], name, x, y, d, belt_type):
+            return False
+        took = w.pickup(e["name"], float(e["x"]), float(e["y"]), e.get("direction") or "north") or took
+    return took
+
+
 def repair(crew, site) -> tuple[int, list[str]]:
     """Place a site's pending gaps. Returns (placed, notes on what is still open)."""
     todo = pending(site)
@@ -316,12 +392,18 @@ def repair(crew, site) -> tuple[int, list[str]]:
                     w.clear([t])
                     w.near(x, y)
                     r = w.retry_blocked([t], lambda: w.run.place(name, x, y, d, g.get("type") or "input"))
+                    if not r.get("ok") and site.kind == "bus" and _take_wrong(crew, name, x, y, d, g.get("type")):
+                        r = w.run.place(name, x, y, d, g.get("type") or "input")
                     if not r.get("ok"):
                         raise BuildError(f"place {name} at ({x}, {y}): {r.get('code')} {r.get('message', '')}")
                     w.used.add(t)
                 else:
                     w.place(name, x, y, d, w.footprint(name, x, y, d))
                 site.entities.append((name, x, y, d))
+                if site.kind == "bus":           # the bus's record of what stands: a later lay skips it
+                    k = [name, round(x * 2) / 2, round(y * 2) / 2]
+                    if k not in site.params.setdefault("placed", []):
+                        site.params["placed"].append(k)
                 if name.endswith("electric-pole") or name == "substation":
                     site.poles.append(_tile((x, y)))
                 if g.get("fuel"):

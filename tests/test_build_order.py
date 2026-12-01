@@ -285,3 +285,42 @@ def test_a_copy_the_open_segment_feeds_a_block_from_goes_up_right_after_its_firs
     assert f["key"] == "make-iron-gear-wheel#1" and f["state"] == "next"
     assert build_order.allows(z, crew, item="iron-gear-wheel")
     assert z.slot_block("iron-gear-wheel").key == "make-iron-gear-wheel#1"
+
+
+def test_the_front_step_waiting_in_the_plan_queue_moves_up_to_the_urgent_queue():
+    """Run 20261201-132334: the labs sat in the plan queue (the strategist's research_station goal) from minute 126
+    to 223 behind urgent fixes; the zones' own proposal merged into it and stayed there."""
+    from brain import zones
+    from brain.modules import Base
+    scan, w, z, seg = fresh_zones()
+    crew = _crew(z, Base())
+    goal = {"do": "build", "module": "factory", "item": "iron-gear-wheel", "per_minute": 45.0}
+    crew.plan_queue = [{"do": "research", "tech": "logistics"}, dict(goal, reflex="strategist")]
+    note = zones.order_check(crew, z, 50.0)
+    assert "moved up" in note
+    assert [g.get("item") for g in crew.urgent] == ["iron-gear-wheel"]
+    assert crew.plan_queue == [{"do": "research", "tech": "logistics"}]
+
+
+def test_each_bus_line_runs_only_as_far_as_the_standing_blocks_that_use_it():
+    """Run 20261201-132334: with the labs standing at the spine's far end, one reach for every line laid all the
+    plate, gear and circuit lines the whole way (3171 belts) for blocks that did not stand."""
+    from brain import zones
+    from brain.modules import Base, Site
+    scan, w, z, seg = fresh_zones()
+    base = Base()
+    crew = _crew(z, base)
+    gear = next(b for b in seg.blocks if b.key == "make-iron-gear-wheel#0")
+    labs = next(b for b in seg.blocks if b.key == "labs#0")
+    for b in (gear, labs):
+        z.mark_built(b, (0, 0))
+        base.add(Site("factory", {"item": b.product, "segment_block": b.key,
+                                  "ports": [dict(p) for p in zones.slot_build(b).ports]}, (0, 0)))
+    reach = zones.bus_reach_items(z, seg, [gear, labs])
+    assert reach["iron-plate"] < reach["automation-science-pack"]
+    zones.lay_bus(crew, 1, ["iron-plate"])
+    placed = {zones.step_key(s) for s in seg.jobs()["bus:iron-plate"]} & \
+        {tuple(k) for k in zones.bus_site(crew, 1).params["placed"]}
+    far = max(zones._step_along(seg, s) for s in seg.jobs()["bus:iron-plate"] if zones.step_key(s) in placed)
+    assert far <= reach["iron-plate"]
+    assert "iron-plate" in zones.bus_site(crew, 1).params["partial"]

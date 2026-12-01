@@ -630,6 +630,7 @@ class Crew:
             {"op": "pickup", "at": [x, y]}                                     take a building of ours back
             {"op": "mine", "item": resource, "count": n}                       by hand, at the nearest patch
             {"op": "wait", "seconds": s}                                       let the base run"""
+        steps = [self._act_norm(st) for st in (steps or [])]
         why = self._act_pipe_refusal(steps)
         if why:
             raise BuildError(why)
@@ -667,6 +668,22 @@ class Crew:
                         return (f"act refused: the {hit[0]} at ({x:g}, {y:g}) is part of site {s.id}'s fluid line; "
                                 f'picking it up cuts the line. {{"do": "repair", "site": {s.id}}} closes gaps')
         return None
+
+    @staticmethod
+    def _act_norm(st):
+        """A step's position as [x, y], however a decider wrote it ({"x": .., "y": ..}, "x, y", [x, y]). Run
+        20261201-132334: {"at": {"x": -40, "y": 37}} crashed act twice ("could not convert string to float: 'x'")."""
+        if not isinstance(st, dict):
+            return st
+        at = st.get("at")
+        if isinstance(at, dict) and "x" in at and "y" in at:
+            st = {**st, "at": [at["x"], at["y"]]}
+        elif isinstance(at, str) and "," in at:
+            a, b = at.strip("()[] ").split(",", 1)
+            st = {**st, "at": [float(a), float(b)]}
+        if st.get("at") is None and "x" in st and "y" in st:
+            st = {**st, "at": [st["x"], st["y"]]}
+        return st
 
     def _act_targets(self, st: dict) -> list[tuple[str, float, float]]:
         """The buildings a step means: one at "at", or every machine and chest of a site."""
@@ -829,6 +846,17 @@ class Crew:
         site's buildings the game refused or a belt line's holes (gaps.py). No site: every site with either."""
         from . import gaps as gapmod
         has = lambda s: s is not None and (s.params.get("pipe_gaps") or gapmod.pending(s))  # noqa: E731
+        target = self.base.get(site_id) if site_id is not None else None
+        if target is not None and target.kind == "bus":
+            # the floorplan's bus: its whole plan against the ground first (walking out to all of it), so a piece
+            # that went missing without a record is found too (run 20261201-132334: "nothing to repair" while a
+            # missing underground cut the gear line to red science for 170 minutes)
+            from .zones import bus_check
+            try:
+                for note in bus_check(self, walk=True, site_id=target.id):
+                    self.log(f"[zones] {note}")
+            except BuildError:
+                pass
         sites = [self.base.get(site_id)] if site_id is not None else [s for s in self.base.sites if has(s)]
         sites = [s for s in sites if has(s)]
         if not sites:
@@ -5789,7 +5817,13 @@ class Crew:
     def patch_full(self, resource: str) -> bool:
         """Did a mine of this resource find no room on its patches (and nothing changed since)?"""
         f = self._patch_full.get(resource)
-        return f is not None and f[1] == self._patch_sig(resource) and self._minute() - f[0] < 30
+        return f is not None and f[1] == self._patch_sig(resource) and self._minute() - f[0] < self.PATCH_FULL_MIN
+
+    # how long "no room" holds while the ore's own mines stay as they are. It was 30 minutes: run 20261201-132334
+    # found no room for copper at minutes 253 and 263, the mark lapsed, nothing tried again, the ore outlook said
+    # "room for more" from then on, and the next copper patch (377 tiles out) was never built while copper sat at
+    # 64/min
+    PATCH_FULL_MIN = 180.0
 
     def _patch_sig(self, resource: str) -> tuple:
         """What changes the room on a resource's patches: its own mines standing or coming down. Run
@@ -6310,7 +6344,7 @@ class Crew:
 
     # what one inserter lifting off a belt or out of a chest moves a minute onto a link's belt (belt pick-up is
     # slower than the chest-to-chest figure): a link that starts with one carries no more, whatever its source gets
-    INSERTER_LINK_PER_MIN = {"inserter": 45.0, "long-handed-inserter": 60.0, "fast-inserter": 130.0,
+    INSERTER_LINK_PER_MIN = {"burner-inserter": 35.0, "inserter": 45.0, "long-handed-inserter": 60.0, "fast-inserter": 130.0,
                              "bulk-inserter": 130.0, "stack-inserter": 130.0}
 
     def _port_link(self, pt: dict) -> dict | None:
@@ -7313,6 +7347,11 @@ class Crew:
         power = (self._pole_plan(ins, avoid=others | set(belts.tiles_of(steps)) | {ins})
                  if ins is not None else None)
         ins_kind = "fast-inserter" if "fast-inserter" in self.kn.unlocked else "inserter"
+        if (pack or port["item"]) == "coal" and (port.get("fuel") or site.kind == "steam_power"):
+            # a power station's coal is lifted by a burner inserter (it burns a little of what it carries): an
+            # electric one slows when the power sags, the station gets less coal, the power sags more (run
+            # 20261201-132334, minutes 100-156: a fuel death spiral the overseer traced to these inserters)
+            ins_kind = "burner-inserter"
         lift = {ins_kind: 1} if ins is not None else {}  # a line's own belt runs on: nothing lifts the items
         split = plan.get("split")
         if split is not None:
@@ -7327,6 +7366,8 @@ class Crew:
         try:
             if ins is not None:
                 self.w.place(ins_kind, ins[0] + 0.5, ins[1] + 0.5, facing, {ins})
+                if ins_kind == "burner-inserter" and hasattr(self.w, "fuel"):
+                    self.w.fuel(ins[0] + 0.5, ins[1] + 0.5, 2)
             joins = belts.link_joins(steps, from_belt=ins is None,
                                      tail=self.link_tail(plan) if ins is None and split is None else None)
             if split is not None:                     # fed by the splitter (its tile is the side or the cut one)

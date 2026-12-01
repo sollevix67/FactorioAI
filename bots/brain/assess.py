@@ -489,6 +489,42 @@ def rebuild_alerts(crew) -> list[dict]:
 SWAP_PLATES = ("iron-plate", "copper-plate", "stone-brick")
 
 
+HAND_FED_GROW_MAX = 4      # engines a hand-fed station's belt-fed top-up adds at once
+
+
+def hand_fed_power_alerts(crew) -> list[dict]:
+    """A power station with boilers the coal belt does not reach, once coal can come by belt: its power is fed
+    automatically or replaced (queued by the rule floor itself, a "swap-" key: no goal in hand is paused). A station with some belt-fed chests grows belt-fed boilers beside it (each with a belt
+    port of its own: steam_grow), so its hand-fed ones no longer carry the base. A station with none (no free side
+    for a port) is replaced by a new belt-fed station. Run 20261201-132334: station 9's two hand-fed boilers ran dry
+    again and again (blackouts at minutes 100-156, 0 coal again at 384), and their chests were out of the
+    character's reach, so feeding them by hand failed too."""
+    from .modules import coal_belts_ready
+    if not coal_belts_ready(getattr(crew, "kn", None)):
+        return []
+    out = []
+    for s in crew.base.of("steam_power"):
+        chests = {(math.floor(x), math.floor(y)) for x, y, what in s.chests if what == "coal-in"}
+        ported = {tuple(pt["chest"]) for pt in s.params.get("ports") or [] if pt.get("chest") and pt.get("fuel")}
+        bare = chests - ported
+        if not bare or not chests or len(ported) > len(bare):
+            continue                     # enough belt-fed boilers carry it: the hand-fed ones are a bonus now
+        if ported:
+            n = min(HAND_FED_GROW_MAX, 2 * (len(bare) + 1 - len(ported)))
+            out.append({"level": "urgent", "key": f"swap-power-hand-fed-{s.id}",
+                        "what": f"power station site {s.id}: {len(bare)} of its {len(chests)} boilers are fed by hand "
+                                "(no belt port fits their chests): it grows belt-fed boilers so the base does not "
+                                "hang on hand feeding",
+                        "fix": {"do": "grow", "site": s.id, "count": n}})
+        elif s.params.get("fuel") == "hand":
+            out.append({"level": "urgent", "key": f"swap-power-hand-fed-{s.id}",
+                        "what": f"power station site {s.id} is fed by hand and no belt port fits its coal chests: "
+                                "a belt-fed station replaces it",
+                        "fix": {"do": "replace", "site": s.id,
+                                "with": {"do": "build", "module": "steam_power", "engines": 2, "no_grow": True}}})
+    return out
+
+
 def burner_swap_alerts(crew) -> list[dict]:
     """A plate the base makes less of than its ports want (or whose ports starve with no source), while burner
     mines of it stand full: their plates sit in stone furnaces no belt can take from, so the fix is electric
@@ -817,6 +853,7 @@ def detect(crew) -> list[dict]:
     out += rebuild_soon_alerts(crew)
     out += rebuild_alerts(crew)
     out += burner_swap_alerts(crew)
+    out += hand_fed_power_alerts(crew)
     out += electric_swap_alerts(crew)
     out += oil_scout_alerts(crew)
     for s in crew.coal_mines():

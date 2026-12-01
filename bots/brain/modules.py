@@ -86,8 +86,23 @@ ELECTRIC_FURNACE = "electric-furnace"
 ELECTRIC_FURNACE_KW = 180.0
 
 
-def burner_furnace(kn) -> str:
-    return "steel-furnace" if "steel-furnace" in (getattr(kn, "unlocked", None) or set()) else "stone-furnace"
+def burner_furnace(kn, w=None, n: int = 1) -> str:
+    """Steel furnaces once unlocked, if n of them can be had now: built ones on hand, or their steel and bricks
+    (6 and 10 each) on hand. Run 20261201-132334: an iron outpost's column picked steel furnaces while nothing made
+    bricks, and the goal failed after 10.5 minutes, "could not get 130 stone-brick in time"."""
+    if "steel-furnace" not in (getattr(kn, "unlocked", None) or set()):
+        return "stone-furnace"
+    inv = getattr(w, "inventory", None) if w is not None else None
+    if inv is None:
+        return "steel-furnace"
+    n = max(1, int(n))
+    have = int(inv.get("steel-furnace", 0))
+    if have >= n:
+        return "steel-furnace"
+    k = n - have
+    if inv.get("stone-brick", 0) >= 10 * k and inv.get("steel-plate", 0) >= 6 * k:
+        return "steel-furnace"
+    return "stone-furnace"
 
 
 def furnace_choice(w, p: dict, n: int = 1) -> str:
@@ -106,7 +121,7 @@ def furnace_choice(w, p: dict, n: int = 1) -> str:
                 return ELECTRIC_FURNACE
         except Exception:  # noqa: BLE001 - cannot tell: burners, as before
             pass
-    return burner_furnace(kn)
+    return burner_furnace(kn, w, n)
 
 
 def coal_fed(site) -> bool:
