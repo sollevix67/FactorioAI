@@ -1,0 +1,138 @@
+# Checkpoint library: saves the stage evals start from (files in runs/eval/_checkpoints/<id>,
+# not in git; `python -m evals checkpoint add` copies them from runs/local).
+green-148b5e:
+  added: '2026-12-01'
+  era: zones
+  minute: 209.5
+  note: floorplan-era run, science healthy at the save
+  rates:
+    blue: 0.0
+    green: 14.1
+    plastic: 0.0
+    purple: 0.0
+    red: 18.1
+    techs: 9
+    yellow: 0.0
+  run: 20261127-101219-148b5e
+  save: m00209-stop-125744
+  seed: 1580218945
+  stage: green
+green-3682a2:
+  added: '2026-12-01'
+  era: zones
+  minute: 248.8
+  note: floorplan-era run, science healthy at the save
+  rates:
+    blue: 0.0
+    green: 12.3
+    plastic: 0.0
+    purple: 0.0
+    red: 29.1
+    techs: 9
+    yellow: 0.0
+  run: 20261130-103306-3682a2
+  save: m00248-auto-134020
+  seed: 828074920
+  stage: green
+green-d1de4b:
+  added: '2026-12-01'
+  era: zones
+  minute: 192.6
+  note: floorplan-era run, science healthy at the save
+  rates:
+    blue: 0.0
+    green: 15.9
+    plastic: 0.0
+    purple: 0.0
+    red: 19.1
+    techs: 9
+    yellow: 0.0
+  run: 20261130-224114-d1de4b
+  save: m00192-auto-011754
+  seed: 315719412
+  stage: green
+plastics-148b5e:
+  added: '2026-12-01'
+  era: zones
+  minute: 410.2
+  note: floorplan-era run, science healthy at the save
+  rates:
+    blue: 0.0
+    green: 14.1
+    plastic: 0.0
+    purple: 0.0
+    red: 18.1
+    techs: 11
+    yellow: 0.0
+  run: 20261127-101219-148b5e
+  save: m00410-auto-144032
+  seed: 1580218945
+  stage: plastics
+plastics-3682a2:
+  added: '2026-12-01'
+  era: zones
+  minute: 329.7
+  note: floorplan-era run, science healthy at the save
+  rates:
+    blue: 0.0
+    green: 16.4
+    plastic: 0.0
+    purple: 0.0
+    red: 44.2
+    techs: 13
+    yellow: 0.0
+  run: 20261130-103306-3682a2
+  save: m00329-auto-142118
+  seed: 828074920
+  stage: plastics
+plastics-d1de4b:
+  added: '2026-12-01'
+  era: zones
+  minute: 305.3
+  note: floorplan-era run, science healthy at the save
+  rates:
+    blue: 0.0
+    green: 16.6
+    plastic: 0.0
+    purple: 0.0
+    red: 16.9
+    techs: 11
+    yellow: 0.0
+  run: 20261130-224114-d1de4b
+  save: m00305-auto-021418
+  seed: 315719412
+  stage: plastics
+red-3682a2:
+  added: '2026-12-01'
+  era: zones
+  minute: 160.8
+  note: floorplan-era run, science healthy at the save
+  rates:
+    blue: 0.0
+    green: 0.0
+    plastic: 0.0
+    purple: 0.0
+    red: 19.3
+    techs: 8
+    yellow: 0.0
+  run: 20261130-103306-3682a2
+  save: m00160-auto-125537
+  seed: 828074920
+  stage: red
+red-d1de4b:
+  added: '2026-12-01'
+  era: zones
+  minute: 145.0
+  note: floorplan-era run, science healthy at the save
+  rates:
+    blue: 0.0
+    green: 0.0
+    plastic: 0.0
+    purple: 0.0
+    red: 16.5
+    techs: 8
+    yellow: 0.0
+  run: 20261130-224114-d1de4b
+  save: m00144-auto-005403
+  seed: 315719412
+  stage: red

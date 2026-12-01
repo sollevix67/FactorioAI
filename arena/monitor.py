@@ -385,7 +385,9 @@ class Runs:
 
     def dirs(self) -> list[Path]:
         found = []
-        for base in (self.root, *[p for p in self.root.glob("*") if p.is_dir() and not RUN_ID.match(p.name)]):
+        # runs/eval holds the evals' games (evals/): never the stream's run, so the overlay and the watchdog skip it
+        for base in (self.root, *[p for p in self.root.glob("*") if p.is_dir() and not RUN_ID.match(p.name)
+                                  and p.name != "eval"]):
             for d in base.glob("*"):
                 if d.is_dir() and RUN_ID.match(d.name) and (d / "meta.json").exists():
                     found.append(d)

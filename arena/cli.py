@@ -62,7 +62,7 @@ def cmd_local_run(args) -> None:
                   f"command would start the {args.bot} bot. Add --bot brain (and the run's other flags), or "
                   f"check runs/local/{resume_id}/launch.json")
             return
-        state = _save_state(s.root / "runs" / "local" / resume_id / "saves", resume_save or None)
+        state = _save_state(_runs_dir(s, args) / resume_id / "saves", resume_save or None)
         if state is None:
             print(f"no save {resume_save or ''} in runs/local/{resume_id}/saves")
             return
@@ -73,7 +73,7 @@ def cmd_local_run(args) -> None:
         s.tasks[args.task] = s.tasks[args.task].model_copy(update={"clock_speed": args.clock_speed})
     tmp = Path(tempfile.mkdtemp(prefix="arena-local-"))
     s.secrets_dir = tmp
-    s.runs_dir = s.root / "runs" / "local"
+    s.runs_dir = _runs_dir(s, args)
     token = s.add_team("local-test")
     manager = RunManager(s)
     app = create_app(s, manager, start_reaper=False)
@@ -289,6 +289,13 @@ def cmd_local_run(args) -> None:
         finally:
             session.void("stopped_by_organizer")    # no-op once the run has finished
             manager.stop()
+
+
+def _runs_dir(s, args) -> Path:
+    """Where this run's folder goes: runs/local (the stream and practice games), or --runs-dir (the evals keep theirs
+    in runs/eval, out of the stream monitor's sight)."""
+    d = getattr(args, "runs_dir", None)
+    return (s.root / d).resolve() if d and not Path(d).is_absolute() else Path(d) if d else s.root / "runs" / "local"
 
 
 def _save_state(folder: Path, name: str | None) -> dict | None:
@@ -533,6 +540,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--resume", metavar="RUN_ID[:SAVE]",
                    help="factorio + brain: carry a saved run on (same run folder; newest save unless named). "
                         "Saves are made every --autosave game minutes and from the monitor's Saves tab")
+    p.add_argument("--runs-dir", metavar="DIR",
+                   help="the folder run folders go in (default runs/local); evals use runs/eval, which the stream's "
+                        "monitor and watchdog never look at")
     p.add_argument("--autosave", type=float, default=20.0, metavar="MINUTES",
                    help="brain bot on factorio: save the game and the bot every this many game minutes (0 = off)")
     p.set_defaults(fn=cmd_local_run)
@@ -609,6 +619,9 @@ def _claude_defaults(args) -> None:
         return
     for name in ("model", "assessor_model", "overseer_model", "designer_model", "fixer_model"):
         cur = getattr(args, name, None)
+        if name == "designer_model" and cur is None and getattr(args, "placer", None) == "search" \
+                and getattr(args, "designs", None) == "library":
+            continue                    # no designer asked for (the evals' rules profile): a model here would start one
         if cur is None or str(cur).startswith("gpt-"):     # the later defaults (`or "gpt-6.1-sol"`) never apply
             setattr(args, name, CLAUDE_FAST if name == "assessor_model" else
                     CLAUDE_PLANNER if name == "model" else CLAUDE_MODEL)
@@ -618,7 +631,9 @@ def _with_launch_args(ap, args, argv: list[str]):
     """`arena local-run --resume RUN` alone: the flags the run was started with (its launch.json), with any
     given now on top. A resumed run keeps its strategist, models and designs unless told otherwise."""
     run_id = args.resume.partition(":")[0]
-    launch = Path(args.config).resolve().parent.parent / "runs" / "local" / run_id / "launch.json"
+    root = Path(args.config).resolve().parent.parent
+    rd = getattr(args, "runs_dir", None)
+    launch = (root / rd if rd and not Path(rd).is_absolute() else Path(rd) if rd else root / "runs" / "local")         / run_id / "launch.json"
     if not launch.exists():
         return args
     try:

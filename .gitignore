@@ -13,3 +13,6 @@ media/
 *.zip
 *.pkl
 *.log
+
+# evals: per-worker game slots, written by `python -m evals`
+config/eval-worker*.yaml

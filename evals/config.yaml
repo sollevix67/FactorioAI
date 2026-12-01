@@ -1,0 +1,106 @@
+# Eval scenarios for the brain bot. See evals/README.md for how to use them.
+#
+# A scenario = where the game starts (a fresh world, or a checkpoint save at some stage), how many game minutes it
+# may play (budget_min), what counts as passing, and health guards. Every minute is a game minute from the start.
+# Machine-made only: hand-crafted packs never count.
+#
+# Change a scenario's pass bar or budget only with the user's OK, and say so in evals/LOG.md: the scoreboard
+# compares against older rows, so a moved bar makes old and new results incomparable.
+
+profiles:
+  # No model at all: the rules, the floorplan's build order and the hand-made designs. Free and much less noisy.
+  # The default for anything about building, layout, logistics and the floorplan.
+  rules:
+    flags: [--bot, brain, --strategist, scripted, --placer, search, --designs, library, --clock-speed, "2"]
+  # The stream's setup (Claude deciders, AI designs) with per-eval spend caps. For changes to the deciders or
+  # their reports, and for the final check before a change goes on the stream.
+  full:
+    flags: [--bot, brain, --strategist, openai, --placer, llm, --designer-model, gpt-6.1-sol, --designs, ai,
+            --clock-speed, "2", --max-cost, "3", --overseer-max-cost, "4", --assessor-max-cost, "1",
+            --fixer-max-cost, "0.5", --designer-max-cost, "1"]
+
+budget:
+  eval_daily_usd: 15        # full-profile evals stop starting once today's eval spend passes this (the stream and
+                            # the evals share the machine's daily cap in .env)
+  parallel: 3               # games at once (each its own Docker slot; the stream keeps slot freeplay-slot0).
+                            # One game is ~30% of a core and ~250 MB plus its bot: 3 fit beside the stream on this PC
+  stop_grace_real_min: 3    # after the budget, the bot gets this long to save and exit before it is killed (the
+                            # score is cut at the budget anyway, and autosaves every 20 min give later checkpoints)
+  stall_real_min: 15        # no game-minute progress for this long: the eval ends as "stalled"
+
+guards: &guards
+  max_dead_min: 15          # a science that ran must never stop for longer than this
+  max_teardowns: 0          # no working block torn down
+
+scenarios:
+  # Stage ladder: each scenario starts at a stage and must reach the next. A floorplan pays for itself later, so
+  # each stage is judged on its own, from a checkpoint, and not by its minute in a whole run.
+  boot:
+    about: fresh world to red science automated
+    start: fresh
+    budget_min: 150
+    pass:
+      - {rate: {automation-science-pack: 5}, over: 20}
+    guards: *guards
+  red-to-green:
+    about: red runs; get green automated without losing red
+    start: red
+    budget_min: 180
+    pass:
+      - {rate: {logistic-science-pack: 10, automation-science-pack: 5}, over: 20}
+    guards: *guards
+  green-to-plastic:
+    about: red and green run; get oil, plastic and steel flowing while red and green keep running
+    start: green
+    budget_min: 240
+    pass:
+      - {milestone: plastics}
+      - {rate: {plastic-bar: 10}, over: 20}
+      - {rate: {logistic-science-pack: 10, automation-science-pack: 5}, over: 30}
+    guards: *guards
+  blue-chain:
+    about: plastic researched, red and green run; get blue science made by machines and keep it running
+    start: plastics
+    budget_min: 240
+    pass:
+      - {rate: {chemical-science-pack: 5}, over: 30}
+    guards: *guards
+  # Whole game on a fixed map: the north star. Points = the task's milestone points reached within the budget.
+  full:
+    about: fresh world, as far as possible in 600 game minutes
+    start: fresh
+    budget_min: 600
+    pass:
+      - {rate: {chemical-science-pack: 5}, over: 30}
+    guards: {max_teardowns: 0}
+    points: {red-auto: 80, green-auto: 200, steel: 100, science-30: 300, oil: 400, plastics: 400,
+             plastic-auto: 500, blue-tech: 600, blue-auto: 1200, purple-tech: 1500, yellow-tech: 1500,
+             purple-auto: 2500, yellow-auto: 2500, silo: 5000, rocket: 10000}
+
+# Fixed maps for fresh starts (the floorplan-era runs of 2026-11-30 and 12-01, so old runs compare).
+seeds: [757466790, 315719412, 828074920]
+
+# Suites: which scenario runs on which checkpoint or seed. A checkpoint id is from evals/checkpoints.yaml.
+suites:
+  smoke:                    # does the eval machinery and the bot start at all (a few real minutes)
+    - {scenario: boot, seed: 757466790, budget_min: 10}
+    - {scenario: blue-chain, checkpoint: plastics-d1de4b, budget_min: 6}
+  ladder:                   # every stage from its checkpoints, on three maps: the main progress measure
+    - {scenario: boot, seed: 315719412}
+    - {scenario: boot, seed: 828074920}
+    - {scenario: red-to-green, checkpoint: red-d1de4b}
+    - {scenario: red-to-green, checkpoint: red-3682a2}
+    - {scenario: green-to-plastic, checkpoint: green-d1de4b}
+    - {scenario: green-to-plastic, checkpoint: green-3682a2}
+    - {scenario: green-to-plastic, checkpoint: green-148b5e}
+    - {scenario: blue-chain, checkpoint: plastics-d1de4b}
+    - {scenario: blue-chain, checkpoint: plastics-3682a2}
+    - {scenario: blue-chain, checkpoint: plastics-148b5e}
+  blue:                     # the current wall, on its own (three maps)
+    - {scenario: blue-chain, checkpoint: plastics-d1de4b}
+    - {scenario: blue-chain, checkpoint: plastics-3682a2}
+    - {scenario: blue-chain, checkpoint: plastics-148b5e}
+  full:
+    - {scenario: full, seed: 757466790}
+    - {scenario: full, seed: 315719412}
+    - {scenario: full, seed: 828074920}
