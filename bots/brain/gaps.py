@@ -14,7 +14,9 @@ second gear factory) for the rest of the run.
                            in sites built before gaps were recorded)
     alerts(crew)           an urgent "gap-<site>" alert per site with gaps, fixed by {"do": "repair", "site"}; gaps
                            that failed MAX_TRIES repairs say so (rebuild the site elsewhere)
-    repair(crew, site)     place them (Crew.repair calls it, with the pipe gaps of workshops)
+    repair(crew, site)     place them (Crew.repair calls it, with the pipe gaps of workshops), PASS at a time: a pass
+                           that places nothing ends it. It never takes up a piece another site owns
+    dormant(crew, site)    a bus of a segment that is not live: its gaps wait (no alert, no repair)
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ AUDIT_EVERY_MIN = 5.0         # game minutes between audits
 SITE_EVERY_MIN = 15.0         # one site is looked at again after this long at the earliest
 MAX_BRIDGE = 4                # belts a hole may need: farther than that it is no hole but two separate lines
 MAX_TRIES = 2                 # repairs a gap gets; after that the tile counts as blocked for good
+PASS = 10                     # gaps one repair pass tries (nearest first): a pass that places none ends the repair
 STARVING_SHARE = 0.5          # a site with at least this share of its machines waiting for input gets audited
 WAITING = ("waiting_for_source_items", "item_ingredient_shortage", "waiting_for_ingredients", "no_ingredients")
 VEC = {"north": (0, -1), "east": (1, 0), "south": (0, 1), "west": (-1, 0)}
@@ -70,6 +73,33 @@ def pending(site) -> list[dict]:
 
 def stuck(site) -> list[dict]:
     return [g for g in site.params.get("gaps") or [] if g.get("tries", 0) >= MAX_TRIES]
+
+
+def _live(crew) -> list:
+    z = getattr(crew, "zones", None)
+    return list(z.live()) if z is not None and hasattr(z, "live") else []
+
+
+def dormant(crew, site) -> bool:
+    """A floorplan bus of a segment that is not live: its gaps wait for the segment to open (no alert, no repair).
+    Run 20261201-132334: segment 3's planned bus was refused where segment 1's live bus stood; the repair of those
+    2249 "gaps" took up 45 working pieces of the live bus and green science fell from 33/min to 0."""
+    return site.kind == "bus" and site.params.get("segment") not in _live(crew)
+
+
+def _owned_elsewhere(crew, site, x: float, y: float) -> bool:
+    """Does another site own what stands on this tile (in its entities, or on a live bus's record of what it
+    placed)? Such a piece works for that site: no repair of this one takes it up."""
+    t, live = _tile((x, y)), _live(crew)
+    for s in crew.base.sites:
+        if s is site:
+            continue
+        if any(_tile((e[1], e[2])) == t for e in s.entities):
+            return True
+        if s.kind == "bus" and s.params.get("segment") in live \
+                and any(_tile((k[1], k[2])) == t for k in s.params.get("placed") or []):
+            return True
+    return False
 
 
 # ------------------------------------------------------------------ the belt-hole audit
@@ -325,6 +355,8 @@ def audit(crew, force: bool = False) -> list[str]:
 def alerts(crew) -> list[dict]:
     out = []
     for site in crew.base.sites:
+        if dormant(crew, site):
+            continue
         todo, given_up = pending(site), stuck(site)
         if todo:
             first = todo[0]
@@ -349,10 +381,14 @@ def alerts(crew) -> list[dict]:
     return out
 
 
-def _take_wrong(crew, name: str, x: float, y: float, d: str, belt_type: str | None) -> bool:
+def _take_wrong(crew, site, name: str, x: float, y: float, d: str, belt_type: str | None) -> bool:
     """A bus piece's tile holds a belt or underground that is not the planned one (wrong way or type: a hand-placed
-    stand-in, run 20261201-132334): take it up so the planned piece can go down. True when something was taken."""
+    stand-in, run 20261201-132334): take it up so the planned piece can go down. True when something was taken.
+    Never a piece another site owns (same run, minute 436: the plain belts of the live bus under segment 3's planned
+    undergrounds were taken up as "wrong")."""
     w = crew.w
+    if _owned_elsewhere(crew, site, x, y):
+        return False
     try:
         ents = w.observe(2, x=x, y=y, include=["entities"]).get("entities") or []
     except Exception:  # noqa: BLE001
@@ -394,6 +430,8 @@ def _drop_standing(crew, site, todo: list[dict]) -> list[dict]:
 
 def repair(crew, site) -> tuple[int, list[str]]:
     """Place a site's pending gaps. Returns (placed, notes on what is still open)."""
+    if dormant(crew, site):
+        return 0, [f"segment {site.params.get('segment')}'s bus is not live: its gaps wait until it opens"]
     todo = pending(site)
     if not todo:
         return 0, []
@@ -409,8 +447,15 @@ def repair(crew, site) -> tuple[int, list[str]]:
     if need:
         crew.unlock_items(list(need))
         crew.make(need, extra=True)
-    done, left = 0, []
-    for g in sorted(todo, key=lambda g: math.dist((g["x"], g["y"]), w.pos)):
+    done, left, mark = 0, [], 0
+    order = sorted(todo, key=lambda g: math.dist((g["x"], g["y"]), w.pos))
+    for i, g in enumerate(order):
+        if i % PASS == 0:
+            # a pass placed nothing: stop (run 20261201-132334 walked 97 game minutes on 790 unplaceable pieces)
+            if i and done == mark:
+                left.append(f"{len(order) - i} not tried: a pass of {PASS} placed nothing")
+                break
+            mark = done
         name, x, y, d = g["name"], float(g["x"]), float(g["y"]), g.get("dir") or "north"
         try:
             if not g.get("placed"):
@@ -419,7 +464,7 @@ def repair(crew, site) -> tuple[int, list[str]]:
                     w.clear([t])
                     w.near(x, y)
                     r = w.retry_blocked([t], lambda: w.run.place(name, x, y, d, g.get("type") or "input"))
-                    if not r.get("ok") and site.kind == "bus" and _take_wrong(crew, name, x, y, d, g.get("type")):
+                    if not r.get("ok") and site.kind == "bus" and _take_wrong(crew, site, name, x, y, d, g.get("type")):
                         r = w.run.place(name, x, y, d, g.get("type") or "input")
                     if not r.get("ok"):
                         raise BuildError(f"place {name} at ({x}, {y}): {r.get('code')} {r.get('message', '')}")

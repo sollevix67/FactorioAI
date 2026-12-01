@@ -130,8 +130,8 @@ def needs(crew, site) -> list[dict]:
     if site.params.get("pipe_gaps"):
         out.append({"kind": "broken", "why": f"{len(site.params['pipe_gaps'])} pipe(s) never placed",
                     "fix": {"do": "repair", "site": site.id}})
-    if site.params.get("gaps"):                       # gaps.py: refused buildings, holes in belt lines
-        from .gaps import pending
+    from .gaps import dormant, pending
+    if site.params.get("gaps") and not dormant(crew, site):    # gaps.py: refused buildings, holes in belt lines
         todo = pending(site)
         out.append({"kind": "broken", "why": f"{len(site.params['gaps'])} building(s) never placed"
                     + ("" if todo else " (repairs failed: rebuild it elsewhere)"),
