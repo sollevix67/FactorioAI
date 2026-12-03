@@ -115,14 +115,18 @@ def check(crew) -> list[dict]:
     return list(alerts)
 
 
-def _stop_leak(crew, q: tuple[int, int], own: set) -> str:
-    """A belt outside the link feeds into it at q: turn it toward an empty tile, or take it up."""
+def _stop_leak(crew, q: tuple[int, int], own: set, item: str | None = None) -> str:
+    """A belt outside the link feeds into it at q: turn it toward an empty tile, or take it up. Not one that
+    carries only the link's own item (or nothing): that join feeds it. Eval green-3682a2: a purge for iron ore on
+    the bus head's plate belt turned four side joins dead, one of them the iron-plate feed of that very belt."""
     w = crew.w
-    d = w.observe(3, x=q[0] + 0.5, y=q[1] + 0.5, include=["entities"])
+    d = w.observe(3, x=q[0] + 0.5, y=q[1] + 0.5, include=["entities"], belts=True)
     ents = d.get("entities") or []
     here = next((e for e in ents if _tile((e["x"], e["y"])) == q and e["name"] in BELTS), None)
     if here is None:
         return f"the belt at {q} is gone"
+    if item is not None and not any(k != item for k in lane_items(here)):
+        return f"left the belt at {q}: it carries only {item}"
     taken = {_tile((e["x"], e["y"])) for e in ents}
     if here["name"].endswith("transport-belt"):
         cur = here.get("direction", "north")
@@ -216,7 +220,7 @@ def purge(crew, site_id, item: str | None = None) -> str:
         joins = {tuple(t) for t in link_joins(steps, from_belt=ln.get("ins") is None, tail=tail)}
         seen = look_belts(crew, [s[1] for s in steps])
         leaks = sorted({_tile(p) for t in own for p in (seen.get(t) or {}).get("fed_by") or []} - own - joins)
-        done = [_stop_leak(crew, q, own) for q in leaks]
+        done = [_stop_leak(crew, q, own, ln["item"]) for q in leaks]
         same = {tuple(q["ins"][0]) for q in getattr(crew, "links", []) or []    # its own, and boosts of its item
                 if q.get("ins") and q.get("item") == ln["item"]}
         for e in inserters_onto(crew, own):         # another site's inserter dropping onto this belt

@@ -216,13 +216,24 @@ def steps_of(z) -> list[dict]:
             if first is None:
                 continue
             at = next((i for i, s in enumerate(out) if s["key"] == b.key), None)
-            if at is not None and at <= first + 1:
-                continue
             if at is not None:
                 out.pop(at)
-            sib = out[first]
-            out.insert(first + 1, {**sib, "key": b.key, "copy": True})
+                first = next(i for i, s in enumerate(out) if s["item"] == b.product and s["kind"] == "block"
+                             and s["key"] != b.key)
+            sib = dict(out[first])
+            # the copy goes just before the second block that draws on its item: the first one runs on the first
+            # copy. Eval boot 315719412: "make-iron-gear-wheel#1" went up right after #0 (19 game minutes, 416
+            # bus pieces) while red science, which #0 alone feeds, waited behind it and never ran in 150 minutes
+            users = [i for i, s in enumerate(out) if s["kind"] in ("block", "labs") and i > first
+                     and s["item"] in _draws(blocks, b.product)]
+            pos = users[1] if len(users) >= 2 else first + 1
+            out.insert(pos, {**sib, "key": b.key, "copy": True})
     return out
+
+
+def _draws(blocks, item: str) -> set:
+    """The products of the (non-copy) blocks whose bus inputs include this item."""
+    return {b.product for b in blocks if not b.growth and item in (b.spec.bus_in or {})}
 
 
 def step_done(z, crew, st: dict, built: set | None = None) -> bool:

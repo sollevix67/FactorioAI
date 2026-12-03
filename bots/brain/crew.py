@@ -41,9 +41,11 @@ SCIENCE = ("automation-science-pack", "logistic-science-pack", "military-science
            "production-science-pack", "utility-science-pack")
 POLE = "small-electric-pole"
 ELECTRIC_TECH = "advanced-material-processing-2"    # electric furnaces: researched first once blue science is made
-# research for labs that would otherwise idle (auto_research's last resort), the ones that help the base first
-FILLER_FIRST = ("mining-productivity-1", "steel-axe", "toolbelt", "inserter-capacity-bonus-1",
-                "inserter-capacity-bonus-2", "weapon-shooting-speed-1", "physical-projectile-damage-1")
+# research for labs that would otherwise idle (auto_research's last resort): only techs that help the base, never
+# the cheapest of anything (run 20261120-023103 spent packs on radar, gun-turret and lamp). All take green, so red
+# alone never goes off the road while green is still coming (test_overseer: idle labs never spend packs off it)
+FILLER_FIRST = ("mining-productivity-1", "research-speed-1", "inserter-capacity-bonus-1", "toolbelt",
+                "research-speed-2", "inserter-capacity-bonus-2", "logistics-2", "bulk-inserter")
 MEDIUM_POLE = "medium-electric-pole"
 POLES = (POLE, MEDIUM_POLE)
 LONG_LINE = 40               # tiles: a bridge this long uses medium poles once they can be made
@@ -3507,14 +3509,12 @@ class Crew:
             held = None
             pick = choose()
         if pick is None:
-            # nothing on the way to the rocket either: any tech the packs we make allow, the ones that help the
-            # base first. Labs that stop make red and green back up to a halt (eval green-148b5e, minute 333 on:
-            # research empty, both science factories full_output for 100+ game min); research_road_check switches
-            # back the moment a roadmap tech can be researched
+            # nothing on the way to the rocket either: a tech that helps the base (FILLER_FIRST), if the packs we
+            # make allow one. Labs that stop make red and green back up to a halt (eval green-148b5e, minute 333
+            # on: research empty, both science factories full_output for 100+ game min); research_road_check
+            # switches back the moment a roadmap tech can be researched
             held = None
-            rest = [t for t in self.kn.techs if ready(t) and (self.kn.techs[t].get("unit_count") or 0) > 0]
-            pick = next((t for t in FILLER_FIRST if t in rest), None) or \
-                min(rest, key=lambda t: self.kn.techs[t].get("unit_count") or 1e9, default=None)
+            pick = next((t for t in FILLER_FIRST if ready(t)), None)
         if pick is None:
             return None
         r = self.w.act({"type": "research", "technologies": [pick], "mode": "append"})

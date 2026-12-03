@@ -223,6 +223,17 @@ def test_purge_finds_a_link_whose_own_source_feeds_the_wrong_item_and_lays_it_ag
     assert (6, 0) not in crew._link_fails                                     # the link step tries it again now
 
 
+def test_purge_leaves_a_side_join_that_brings_only_the_links_own_item():
+    """Eval green-3682a2: a purge for iron ore turned four side joins dead, one of them the iron-plate feed."""
+    b = _spilled_world()
+    b[(2, 1)]["lanes"] = [{"iron-plate": 2}, {}]              # this join feeds plates: it stays
+    w = BeltWorld(b)
+    crew = SimpleNamespace(w=w, links=[_iron_link()], _minute=lambda: 120.0)
+    msg = purity.purge(crew, 14, "iron-plate")
+    assert not [c for c in w.calls if c[0] == "rotate"] and ("pickup", (2, 1)) not in w.calls
+    assert "carries only iron-plate" in msg
+
+
 def test_purge_takes_up_another_sites_inserter_dropping_onto_the_link():
     b = _spilled_world()
     for x in range(6):

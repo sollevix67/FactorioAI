@@ -894,7 +894,18 @@ def detect(crew) -> list[dict]:
     # what the network draws, or what its fed sites will draw once they run (expected_kw): whichever is more
     load = max(ps["demand_kw"], ps.get("expected_kw", 0))
     over = ps["capacity_kw"] and load > 0.95 * ps["capacity_kw"]
-    if (low and low >= max(2, elec // 4)) or over:
+    # machines on low power while the network carries well under what its engines can make: the stations do not
+    # get steam (boilers out of coal, or a pump gone), and another station would starve the same way. Eval boot
+    # 315719412: "37/138 low power, carries 1800 kW of 7200" built steam_power five times while the boilers were dry
+    starved = bool(low and not over and ps["capacity_kw"] and ps["demand_kw"] < 0.8 * ps["capacity_kw"])
+    if starved and low >= max(2, elec // 4):
+        out.append({"level": "urgent", "key": "power-starved",
+                    "what": f"{low}/{elec} electric machines run on low power, yet the network carries only "
+                            f"{ps['demand_kw']} kW of the {ps['capacity_kw']} kW its engines could make: the "
+                            "stations lack steam (boiler coal, or water: is every offshore pump standing?), "
+                            "not engines",
+                    "fix": None})
+    elif (low and low >= max(2, elec // 4)) or over:
         out.append({"level": "urgent", "key": "power-capacity",
                     "what": (f"{low}/{elec} electric machines run on low power; " if low else "")
                             + f"the network carries {ps['demand_kw']} kW of {ps['capacity_kw']} kW"

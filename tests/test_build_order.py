@@ -275,7 +275,9 @@ def test_a_copy_the_open_segment_feeds_a_block_from_goes_up_right_after_its_firs
     z.segment = lambda n, *a, **k: seg
     crew = _crew(z, Base())
     keys = [s["key"] for s in build_order.steps_of(z)]
-    assert keys.index("make-iron-gear-wheel#1") == keys.index("make-iron-gear-wheel#0") + 1
+    # in the order, before green (the second block that draws gears); red, the first, runs on #0 alone (eval boot
+    # 315719412: the copy right after #0 held red back 19 game minutes, and red never ran)
+    assert keys.index("make-automation-science-pack#0") < keys.index("make-iron-gear-wheel#1")         < keys.index("make-logistic-science-pack#0")
     assert keys.index("make-electronic-circuit#1") == keys.index("make-electronic-circuit#0") + 1 or         "make-electronic-circuit#1" not in {b.key for b in seg.blocks}
     # the era's planned blocks all built, the copy not: the copy is the next step and its factory takes its slot
     for b in seg.blocks:
