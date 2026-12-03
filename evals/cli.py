@@ -39,6 +39,7 @@ EVAL_RUNS = ROOT / "runs" / "eval"
 CKPT_STORE = EVAL_RUNS / "_checkpoints"
 ACTIVE = EVAL_RUNS / "_active"
 LOGS = EVAL_RUNS / "_logs"
+STOP_SUITES = EVAL_RUNS / "_stop_suites"   # `evals stop` writes it: a running suite starts no more evals
 RESULTS = HERE / "results.jsonl"
 CKPTS = HERE / "checkpoints.yaml"
 BOARD = HERE / "SCOREBOARD.md"
@@ -338,12 +339,13 @@ def cmd_suite(args) -> None:
     say(f"suite {args.name}: {len(items)} evals, {n} at a time, profile {args.profile}, label {args.label!r}")
     queue = list(items)
     lock = threading.Lock()
+    began = time.time()
 
     def worker(w: int) -> None:
         while True:
             with lock:
-                if not queue:
-                    return
+                if not queue or (STOP_SUITES.exists() and STOP_SUITES.stat().st_mtime > began):
+                    return                  # `python -m evals stop`: no more evals start
                 it = queue.pop(0)
             try:
                 run_one(it["scenario"], checkpoint=it.get("checkpoint"), seed=it.get("seed"), profile=args.profile,
@@ -389,6 +391,8 @@ def cmd_status(args) -> None:
 
 
 def cmd_stop(args) -> None:
+    STOP_SUITES.parent.mkdir(parents=True, exist_ok=True)
+    STOP_SUITES.write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")   # suites start nothing new
     for a in (sorted(ACTIVE.glob("*.json")) if ACTIVE.exists() else []):
         d = json.loads(a.read_text(encoding="utf-8"))
         (Path(d["run"]) / "_stop_eval").write_text("stop", encoding="utf-8")
