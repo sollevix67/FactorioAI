@@ -4053,18 +4053,43 @@ def _already_there(w, s) -> bool:
     return stands(d.get("entities") or [], s.name, float(s.x), float(s.y), s.direction, s.belt_type)
 
 
-def place_steps(w, steps, done: set | None = None, on_placed=None) -> tuple[int, list[str], list[dict]]:
+def ug_hijack(r: dict, name: str, x: float, y: float, d: str, belt_type: str | None, ours: set) -> str | None:
+    """Did this underground, once placed, take over another line's underground? The game pairs a new one with any
+    in reach and may flip it to do so: it came out another type or way than asked, or pairs with one this job does
+    not plan. Then the other line's pair is cut (eval green-d1de4b, minute 227: a bus exit put between the old bus's
+    iron underground pair took its entrance, the old exit stood orphaned and iron stopped there; at 228-232 eight
+    more came out flipped onto the line that fed red and green). None: it is as planned."""
+    ent = (r.get("data") or {}).get("entity") or {}
+    if not ent:
+        return None
+    if (belt_type and ent.get("belt_type") and ent["belt_type"] != belt_type) or             (ent.get("direction") and ent["direction"] != d):
+        return (f"the game made it a{'n' if ent.get('belt_type') == 'input' else ''} {ent.get('belt_type')} facing "
+                f"{ent.get('direction')} to pair with another line's underground: taken back up")
+    pw = ent.get("pairs_with")
+    if pw and (round(float(pw[0]) * 2) / 2, round(float(pw[1]) * 2) / 2) not in ours:
+        return f"it paired with another line's underground at ({pw[0]}, {pw[1]}): taken back up"
+    return None
+
+
+def place_steps(w, steps, done: set | None = None, on_placed=None, make_way=None,
+                own: set | None = None) -> tuple[int, list[str], list[dict]]:
     """Place atlas build steps one by one: (placed, failures, gaps). Steps whose key is in `done` are skipped
     (a resumed job) and every step placed is added to it. A building the game refuses is a gap (fab.build's
     format, so Crew.repair places it later); an assembler gets its recipe once it stands."""
     import automation_bot as ab
     from fab.build import _gap, _retry
     placed, failed, gaps = 0, [], []
+    # the undergrounds this job plans (placed already or still to come): a new one may pair only with these
+    ours = {(round(st.x * 2) / 2, round(st.y * 2) / 2) for st in steps if st.belt_type}
+    ours |= {(k[1], k[2]) for k in (done or ()) if "underground" in str(k[0])}
+    ours |= set(own or ())                       # the site's own undergrounds (a stale one comes up after)
     for s in steps:
         k = step_key(s)
         if done is not None and k in done:
             continue
         tiles = {tuple(t) for t in s.tiles}
+        if make_way is not None:
+            make_way(s)                          # an old segment's piece on these tiles comes up just now
         try:
             if s.belt_type:                      # an underground: the API takes its belt type
                 w.clear(tiles)
@@ -4074,6 +4099,10 @@ def place_steps(w, steps, done: set | None = None, on_placed=None) -> tuple[int,
                 r = _retry(w, tiles, lambda s=s: w.run.place(s.name, s.x, s.y, s.direction, s.belt_type))
                 if not r.get("ok"):
                     raise ab.BuildError(f"place {s.name} at ({s.x}, {s.y}): {r.get('code')} {r.get('message', '')}")
+                why = ug_hijack(r, s.name, s.x, s.y, s.direction, s.belt_type, ours)
+                if why:
+                    w.pickup(s.name, s.x, s.y, (r.get("data") or {}).get("entity", {}).get("direction") or s.direction)
+                    raise ab.BuildError(f"place {s.name} at ({s.x}, {s.y}): {why}")
                 w.used.update(tiles)
                 w.inventory[s.name] = max(0, w.inventory.get(s.name, 0) - 1)
             else:
@@ -4177,7 +4206,10 @@ def lay_bus(crew, n: int, items, extra=()) -> str:
 
         crew.w.doing(f"laying segment {n}'s bus: {', '.join(nm[4:] for nm in todo)}")
         with crew.w.step("build"):
-            placed, failed, gaps = place_steps(crew.w, steps, done, rec)
+            own = {(round(float(e[1]) * 2) / 2, round(float(e[2]) * 2) / 2)
+                   for e in list(site.entities) + list(site.params.get("stale_after") or []) if "underground" in e[0]}
+            placed, failed, gaps = place_steps(crew.w, steps, done, rec, make_way=stale_make_way(crew, site),
+                                               own=own)
         if gaps:
             from .gaps import record
             record(site, gaps)
@@ -4846,30 +4878,16 @@ def adopt_bus(crew, n: int) -> str:
             wrong.add(k)
     placed = [tuple(k) for k in site.params.get("placed") or []]
     stale = [k for k in placed if k not in keys or k in wrong]
-    w, up, failed = crew.w, 0, []
     staleset = set(stale)
-    # make before break: a stale piece comes up now only if one of n's pieces needs its tile; the rest (poles that
-    # power the standing blocks, lines that still feed them) stay until n's bus is laid (take_up_stale). Eval
-    # red-d1de4b took every stale piece up first: 12 game minutes with no power at red and green, 25 with no bus
-    need = {tuple(t) for st in steps for t in (getattr(st, "tiles", None) or [])}
+    # make before break: no stale piece comes up here. Each one comes up only when one of n's pieces needs its tile,
+    # right before that piece goes down (lay_bus: make_way), and the rest after the lay (take_up_stale), so the
+    # standing blocks keep power and plates while n's bus goes down. Eval red-d1de4b took them up first: 12 game
+    # minutes with no power at red and green, 25 with no bus; segment 2's bus reuses most of segment 1's tiles, so
+    # "only the ones in the way" (the first try) still took up 10 poles and 400 belts before laying anything
     keep_ents, later = [], []
     for e in list(site.entities):
         k = (e[0], round(e[1] * 2) / 2, round(e[2] * 2) / 2)
-        if k not in staleset:
-            keep_ents.append(e)
-            continue
-        if (math.floor(e[1]), math.floor(e[2])) not in need:
-            later.append(list(e))
-            continue
-        try:
-            w.doing(f"taking up segment {old}'s bus piece {e[0]} at ({e[1]:.0f}, {e[2]:.0f}): segment {n} re-routes")
-            if w.pickup(e[0], e[1], e[2], e[3]):
-                up += 1
-                continue
-            failed.append(f"{e[0]} at ({e[1]:.0f}, {e[2]:.0f})")
-        except Exception as exc:  # noqa: BLE001 - a piece that will not come up stays recorded
-            failed.append(f"{e[0]}: {str(exc)[:60]}")
-        keep_ents.append(e)
+        (later if k in staleset else keep_ents).append(e if k not in staleset else list(e))
     site.entities = keep_ents
     site.params["segment"] = n
     site.params["laid"] = []
@@ -4877,10 +4895,44 @@ def adopt_bus(crew, n: int) -> str:
     site.params["stale_after"] = later
     site.params.pop("gaps", None)
     site.note = f"segment {n} bus along the spine (from segment {old}'s)"
-    return f"segment {old}'s bus is segment {n}'s now: {up} piece(s) in the way of its plan taken up" + (
-        f" ({len(wrong)} faced the wrong way)" if wrong else "") + (
-        f", {len(later)} more once it is laid" if later else "") + (
-        f", {len(failed)} would not come up" if failed else "")
+    return f"segment {old}'s bus is segment {n}'s now: {len(later)} of its pieces come up as the new bus goes down" + (
+        f" ({len(wrong)} faced the wrong way)" if wrong else "")
+
+
+def _piece_tiles(e) -> list[tuple[int, int]]:
+    """The tiles a recorded bus piece (name, x, y, direction) covers: a splitter two, side by side across its
+    direction; anything else one."""
+    x, y = float(e[1]), float(e[2])
+    if e[0].endswith("splitter"):
+        d = e[3] if len(e) > 3 else "north"
+        if d in ("north", "south"):
+            return [(math.floor(x - 0.5), math.floor(y)), (math.floor(x + 0.49), math.floor(y))]
+        return [(math.floor(x), math.floor(y - 0.5)), (math.floor(x), math.floor(y + 0.49))]
+    return [(math.floor(x), math.floor(y))]
+
+
+def stale_make_way(crew, site):
+    """A callback for place_steps: before a new bus piece goes down, the stale pieces (adopt_bus) on its tiles come
+    up, just then. None when nothing is stale."""
+    later = site.params.get("stale_after") or []
+    if not later:
+        return None
+    at: dict = {}
+    for e in later:
+        for t in _piece_tiles(e):
+            at.setdefault(t, []).append(e)
+
+    def make_way(step) -> None:
+        for t in {tuple(t) for t in (getattr(step, "tiles", None) or [])}:
+            for e in at.pop(t, []):
+                if e not in later:
+                    continue
+                try:
+                    if crew.w.pickup(e[0], e[1], e[2], e[3] if len(e) > 3 else "north"):
+                        later.remove(e)
+                except Exception:  # noqa: BLE001 - it stays recorded; the place reports the tile as a gap
+                    pass
+    return make_way
 
 
 def take_up_stale(crew, n: int) -> str:

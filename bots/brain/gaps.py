@@ -448,6 +448,11 @@ def repair(crew, site) -> tuple[int, list[str]]:
         crew.unlock_items(list(need))
         crew.make(need, extra=True)
     done, left, mark = 0, [], 0
+    # the undergrounds this site has or plans: a repaired one may pair only with these
+    ours = {(round(float(e[1]) * 2) / 2, round(float(e[2]) * 2) / 2) for e in site.entities if "underground" in e[0]}
+    ours |= {(round(float(g["x"]) * 2) / 2, round(float(g["y"]) * 2) / 2) for g in site.params.get("gaps") or []
+             if "underground" in g["name"]}
+    ours |= {(k[1], k[2]) for k in site.params.get("placed") or [] if "underground" in str(k[0])}
     order = sorted(todo, key=lambda g: math.dist((g["x"], g["y"]), w.pos))
     for i, g in enumerate(order):
         if i % PASS == 0:
@@ -468,6 +473,11 @@ def repair(crew, site) -> tuple[int, list[str]]:
                         r = w.run.place(name, x, y, d, g.get("type") or "input")
                     if not r.get("ok"):
                         raise BuildError(f"place {name} at ({x}, {y}): {r.get('code')} {r.get('message', '')}")
+                    from .zones import ug_hijack           # never one that takes over another line's pair
+                    why = ug_hijack(r, name, x, y, d, g.get("type") or "input", ours)
+                    if why:
+                        w.pickup(name, x, y, ((r.get("data") or {}).get("entity") or {}).get("direction") or d)
+                        raise BuildError(f"place {name} at ({x}, {y}): {why}")
                     w.used.add(t)
                 else:
                     try:

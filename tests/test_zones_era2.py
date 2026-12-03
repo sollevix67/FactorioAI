@@ -90,12 +90,12 @@ def test_segment_two_takes_over_keeping_what_stays_and_reworking_what_changed(pa
     import re
     note = zones.adopt_bus(crew, 2)
     assert bs.params["segment"] == 2 and zones.bus_site(crew, 2) is bs
-    now = int(re.search(r"(\d+) piece\(s\) in the way", note).group(1))
     later = len(bs.params["stale_after"])
     wrong = int((re.search(r"\((\d+) faced the wrong way\)", note) or [0, 0])[1])
-    assert now + later == stale + wrong                     # every unplanned or wrong-way piece comes up ...
+    assert f"{later} of its pieces come up as the new bus goes down" in note
+    assert later == stale + wrong                           # every unplanned or wrong-way piece comes up ...
     assert all(tuple(k) in keys2 for k in bs.params["placed"])
-    assert zones.take_up_stale(crew, 2).startswith(f"{later} stale")   # ... the ones not in the way after the lay
+    assert zones.take_up_stale(crew, 2).startswith(f"{later} stale")   # ... as the lay needs their tiles, or after
     assert bs.params["stale_after"] == []
     notes = zones.rework_old(crew, 2)
     queued = sum(1 for n in notes if "rework queued" in n)
@@ -105,9 +105,10 @@ def test_segment_two_takes_over_keeping_what_stays_and_reworking_what_changed(pa
         assert any("queued for" in n for n in notes)
 
 
-def test_adopting_the_old_bus_takes_up_a_reused_tile_s_piece_that_faces_the_wrong_way():
+def test_adopting_the_old_bus_replaces_a_wrong_way_piece_just_before_its_tile_is_laid():
     """Eval red-d1de4b: segment 1's belt on a tile segment 2 turns another way was kept as placed, so red's copper
-    tap stood west instead of north and was never laid again."""
+    tap stood west instead of north and was never laid again. And it took the old bus up before laying the new one:
+    now each stale piece comes up just before a new piece needs its tile."""
     from types import SimpleNamespace as NS
     z = NS(opened={2: {"from": 1}}, segment=lambda n: NS(jobs=lambda: {"bus:copper-plate": [
         NS(name="transport-belt", x=4.5, y=5.5, direction="north", belt_type=None, tiles=[(4, 5)]),
@@ -120,11 +121,18 @@ def test_adopting_the_old_bus_takes_up_a_reused_tile_s_piece_that_faces_the_wron
     crew = NS(zones=z, base=Base(), w=NS(doing=lambda *a: None, pickup=lambda *e: up.append(e) or True))
     crew.base.add(site)
     note = zones.adopt_bus(crew, 2)
-    assert up == [("transport-belt", 4.5, 5.5, "west")]                # in the way: up at once
+    assert up == []                                                    # nothing comes up before the lay
     assert ["transport-belt", 4.5, 5.5] not in site.params["placed"]   # so the lay puts the north one down
     assert ["transport-belt", 4.5, 6.5] in site.params["placed"]       # right way: kept
-    assert site.params["stale_after"] == [["small-electric-pole", 9.5, 9.5, "north"]]   # the pole powers on
+    assert site.params["stale_after"] == [["transport-belt", 4.5, 5.5, "west"],
+                                          ["small-electric-pole", 9.5, 9.5, "north"]]
     assert "1 faced the wrong way" in note
+    make_way = zones.stale_make_way(crew, site)
+    make_way(NS(tiles=[(4, 6)]))                                       # a tile nothing stale stands on
+    assert up == []
+    make_way(NS(tiles=[(4, 5)]))                                       # the new north belt's tile: just now
+    assert up == [("transport-belt", 4.5, 5.5, "west")]
+    assert site.params["stale_after"] == [["small-electric-pole", 9.5, 9.5, "north"]]   # the pole powers on
 
 
 def test_an_old_world_with_a_segment_one_floorplan_stays_in_segment_one():
