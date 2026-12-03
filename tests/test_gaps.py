@@ -37,7 +37,7 @@ class TinyGame(Run):
     def _blocked(self, t) -> bool:
         if t in self.ents:
             return True
-        return any(t[0] < x + TREE and x - TREE < t[0] + 1 and t[1] < y + TREE and y - TREE < t[1] + 1
+        return any(t[0] < x + TREE and x - TREE < t[0] + 1 and t[1] < y + 0.2 and y - 0.8 < t[1] + 1     # trees.lua
                    for x, y in self.trees)
 
     def act(self, a):
@@ -130,6 +130,14 @@ def test_place_clears_both_trees_in_front_of_a_port():
     w.observe(10, x=45.5, y=-55.5, include=["entities", "obstacles"])
     w.place("transport-belt", 45.5, -55.5, "north", {(45, -56)})
     assert not game.trees and (45, -56) in game.ents
+
+
+def test_a_tree_below_the_tile_is_felled_too():
+    g = TinyGame([(37.75, 165.5)])                      # blocks (37, 164) and (38, 164) as well: run 20261203-200443
+    w = _world(g)
+    w.observe(5, x=37.5, y=164.5, include=["entities", "obstacles"])
+    w.place("transport-belt", 37.5, 164.5, "east", {(37, 164)})
+    assert (37, 164) in g.ents and not g.trees
 
 
 def test_place_without_tiles_looks_again_and_clears_its_own_footprint():

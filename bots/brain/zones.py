@@ -46,6 +46,8 @@ YARD_REACH = 90           # buildings further than this from the centre are not 
 SITE_MARGIN = 2           # reserved land keeps this far from any building of ours, its lanes and keepouts
 HEAD = 32                 # spine tiles from its start kept for the head terminals (plates come in there by trunk)
 HEAD_ROOM = 6             # ... the last of them free, so plates cross to the other half before the first block
+HEAD_APRON = 6            # tiles beside the head, on both edges, where only belts go: the trunks' way to its ports
+LABS_AFTER = 2            # make slots nearer the head than the labs (gears and red science)
 HEAD_GAP = 4              # head terminals are this far apart (two bus taps side by side need four)
 SPARE_SLOTS = 2           # make slots reserved beyond the era's blocks: a second copy, or a slot a design fits better
 # General slots: more reserve slots along the spine for factories no era plans (belts, inserters, pipes, the next
@@ -589,7 +591,14 @@ def _layout(scan_p, base_led, anchor, heading, want: dict[str, int], oil: bool):
     lo = runs_of(sp)[0].span()[0]
     if OIL_STUB and want.get("oil") and "oil" not in fp.corridors:
         place_oil_stub(fp, int(want["oil"]), after=lo + HEAD + 4)
-    place_slots(fp, sp, {z: n for z, n in want.items() if z != "oil"}, after=(0, lo + HEAD))
+    # the labs stand third along the spine, as they are built (build_order): past every make slot, their pack lines
+    # took more of the bus than all the blocks before them
+    rest = {z: n for z, n in want.items() if z != "oil"}
+    for zone, n in (("make", min(LABS_AFTER, rest.get("make", 0))), ("science", rest.get("science", 0))):
+        if n:
+            place_slots(fp, sp, {zone: n}, after=(0, lo + HEAD))
+            rest[zone] -= n
+    place_slots(fp, sp, rest, after=(0, lo + HEAD))
     return fp
 
 
@@ -1067,6 +1076,7 @@ class Zones:
         ytiles = rect_tiles(self.yard)
         corr = set().union(*(c.tiles for c in keep.values())) - ytiles
         slots = set().union(*(s.tiles for s in self.slots)) - ytiles if self.slots else set()
+        corr |= head_apron(keep.get("spine")) - set(fp.scan.ore)      # (in the start yard too)
         self.block = corr | slots
         self.belt_ok = corr - slots
         self._refresh()
@@ -2180,6 +2190,17 @@ def _claim(kind: str, cid: str, role: str):
     return Claim(kind, cid, role)
 
 
+def head_apron(spine) -> set:
+    """The land beside the bus head that stays free for the trunks' belts. Run 20261203-200516: the head's own iron
+    column went up against the spine, on the copper port's way in, and red science never got copper."""
+    if spine is None:
+        return set()
+    from atlas.layout.bus import runs_of
+    r = runs_of(spine)[0]
+    lo, W = r.span()[0], spine.width
+    return {r.tile(p, lat) for p in range(lo, lo + HEAD) for d in range(1, HEAD_APRON + 1) for lat in (-d, W - 1 + d)}
+
+
 # ==================================================================== designing a segment
 def _head_terminals(fp, items: list[str], rates: dict[str, float], at: dict | None = None) -> list:
     """Source terminals at the spine's head, left edge first, HEAD_GAP apart: where trunks bring plates in. An item in
@@ -2577,6 +2598,8 @@ def _steady_segment(z: Zones, n: int, kit, fp, seg: Segment, terms, sourced, old
     from . import steady_bus
     if n in z.opened and z.__dict__.get("steady_bus") is not None:
         seg.bus = z.steady_bus
+        srcs = {t.owner for ln in seg.bus.lines.values() for t in ln.terms if t.io == "src"}
+        seg.blocks = [b for b in seg.blocks if not b.growth or f"{b.key}@{b.slot.id}" in srcs]     # (no line: no copy)
         _take_taps(seg)
         return seg
     later: list[Segment] = []
@@ -2615,8 +2638,9 @@ def _steady_segment(z: Zones, n: int, kit, fp, seg: Segment, terms, sourced, old
         own, ids = {b.key for b in seg.blocks}, {b.spec.id for b in seg.blocks}
         seg.__dict__["future"] = more = [b for b in done[-1].blocks if b.key not in own]
         if growth:                               # the planned copies of this plan's blocks, built when one falls short
+            srcs = {t.owner for ln in seg.bus.lines.values() for t in ln.terms if t.io == "src"}
             seg.blocks += [SegBlock(b.key, b.spec, b.slot, b.wd, ports=list(b.ports), n=n, growth=True) for b in more
-                           if b.spec.id in ids and b.product not in GROWTH_SKIP]
+                           if b.spec.id in ids and b.product not in GROWTH_SKIP and f"{b.key}@{b.slot.id}" in srcs]
         seg.__dict__["future_oil"] = done[-1].__dict__.get("oil_terms") or []
     _take_taps(seg)
     return seg

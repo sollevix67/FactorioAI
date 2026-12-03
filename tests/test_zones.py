@@ -123,7 +123,7 @@ def test_reservations_stay_out_of_the_start_yard_and_off_our_buildings(path):
     scan, w, base, z, _ = planned(path)
     assert z.reserved, z.warnings
     yard = zones.rect_tiles(z.yard)
-    assert not z.block & yard                                    # the start yard stays organic
+    assert not (z.block - zones.head_apron(z.corridors["spine"])) & yard        # the start yard stays organic
     for s in base.sites:                                         # every opening building sits inside the yard
         if s.kind != "electric_mine":
             assert z.in_yard(s.centre)

@@ -507,6 +507,8 @@ def repair(crew, site) -> tuple[int, list[str]]:
             site.params["gaps"].remove(g)
             done += 1
         except BuildError as exc:
+            if site.kind == "bus" and "cannot_place" in str(exc) and not _drop_standing(crew, site, [g]):
+                continue                           # refused because it stands already: no gap (walked up to by now)
             g["tries"] = g.get("tries", 0) + 1
             g["why"] = f"repair: {str(exc)[:110]}"
             left.append(f"{name} at ({x}, {y}): {str(exc)[:70]}")

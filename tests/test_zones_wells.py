@@ -88,7 +88,7 @@ def test_wells_beside_an_open_segments_slot_are_carved_out_not_cut():
     assert _cell_hits(sp, ON_SCIENCE) == [4]
     logs = []
     rec = z.keep_wells_clear(ON_SCIENCE, log=logs.append)
-    assert rec["how"] == "carved" and "science-0" in rec["why"]
+    assert rec["how"] == "carved" and "segment slots" in rec["why"]
     assert z.corridors["spine"].cells == cells and z.corridors["spine"].tiles == tiles and len(z.slots) == nslots
     keep = zones.well_ground(ON_SCIENCE)
     assert not keep & z.block and rec["carved_tiles"] == len(keep)      # pumpjacks may go up there

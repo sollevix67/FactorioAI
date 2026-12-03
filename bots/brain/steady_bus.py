@@ -20,7 +20,7 @@ import random
 from collections import defaultdict
 from dataclasses import replace
 
-from atlas.design.model import E, opposite
+from atlas.design.model import VEC, E, opposite
 from atlas.layout.bus import (SPLIT_BACK, TAIL, TRIES, Bus, Line, Terminal, _belt, _between, _frame, _in_frame, _pairs,
                               _sequence, _walk, along, locate, runs_of)
 from atlas.plan.data import game
@@ -53,7 +53,8 @@ def _ahead(ln: Line, a: Terminal, b: Terminal) -> bool:
 class _Plan:
     """The lines, stage by stage (no geometry yet)."""
 
-    def __init__(self, runs, lines, taken, rng, gap):
+    def __init__(self, runs, lines, taken, rng, gap, users):
+        self.users = users                             # {item: ports that will ever take it}
         self.runs, self.lines, self.taken, self.rng, self.gap = runs, lines, set(taken), rng, gap
         self.problems: list[str] = []
 
@@ -79,7 +80,8 @@ class _Plan:
             if fit:                                   # the line with the most users past it
                 max(fit, key=lambda ln: sum(_ahead(ln, t, u) for u in _takes(ln) + sinks)).terms.append(t)
             else:
-                mine.append(self._new(item, t.side, 1, [t]))
+                back = bool(sinks) and all(_g(u) < _g(t) for u in sinks)      # its users all stand nearer the head
+                mine.append(self._new(item, t.side, -1 if back else 1, [t]))
         pending: dict[int, list[Terminal]] = defaultdict(list)
         for h in (-1, 1):
             group = [t for t in sinks if t.side == h]
@@ -102,8 +104,10 @@ class _Plan:
         """New lines for these users, each started by a transfer off a line that has a source."""
         feeders = [ln for ln in mine if any(t.io == "src" for t in ln.terms)]
         n = len(group)
-        # a line that starts out flowing back serves no one further out, where the later eras' blocks go: last choice
-        for back, k in [(b, k) for b in (False, True) for k in (0, n, *range(1, n))]:
+        # a line that starts out flowing back serves no one further out, where the later eras' blocks go: last choice,
+        # unless these are all its users (a science pack's: the labs)
+        backs = (True,) if n == self.users.get(item) else (False, True)
+        for back, k in [(b, k) for b in backs for k in (0, n, *range(1, n))]:
             plan, trial = [], set(self.taken)
             for part, sign in ((group[:k], -1), (group[k:], 1)):
                 if not part:
@@ -126,7 +130,6 @@ class _Plan:
                     self.taken.add(at)
                 return True
         return False
-
 
     def _spot(self, feeders, part, sign, taken, back):
         """(feeder, (run, pos), flow) where a transfer may leave: downstream of the feeder's first source, before the
@@ -266,6 +269,13 @@ def _lay(bus: Bus, kit, W: int, gd, old_poles) -> None:
                       R[run_k].heading if kind != "belt" else facing, kind), ("line", ln.key, t))
     _poles(bus, kit, W, gd, put, occupied, old_poles)
     bus.entities = ents
+    at = {t: (e, tags[min(e.tiles)]) for e in ents if e.kind != "pole" for t in e.tiles}
+    for t, (e, tag) in at.items():                     # nothing may run into another item's belt
+        if e.kind == "ug-in":
+            continue
+        hit = at.get((t[0] + VEC[e.dir][0], t[1] + VEC[e.dir][1]))
+        if hit and hit[0].dir != opposite(e.dir) and bus.lines[hit[1][1]].item != bus.lines[tag[1]].item:
+            bus.problems.append(f"{bus.lines[tag[1]].item} runs into {bus.lines[hit[1][1]].item} at {t}")
 
 
 def _poles(bus: Bus, kit, W: int, gd, put, occupied: dict, old) -> None:
@@ -343,11 +353,14 @@ def grow(fp, stages: list[list[Terminal]], kit, old: Bus | None = None, tries: i
     if old is not None and "tags" in old.__dict__ and not any(todo) and not base:
         return old                                    # no new port: the bus as it stands
     best, score, early = None, None, {t.owner for t in stages[0]}
+    users: dict[str, int] = defaultdict(int)
+    for item, io, _ in {_tkey(t) for terms in stages for t in terms} | have:
+        users[item] += io == "sink"
     poles = [e for e in old.entities if e.kind == "pole"] if old else []
     for attempt in range(tries):
         rng = random.Random(attempt) if attempt else None
         kept = [replace(ln, terms=list(ln.terms)) for ln in old.lines.values()] if old else []
-        plan = _Plan(runs, kept, busy, rng, (2, 1, 2, 1, 2, 1, 3, 4)[attempt % 8])
+        plan = _Plan(runs, kept, busy, rng, (2, 1, 2, 1, 2, 1, 3, 4)[attempt % 8], users)
         for by in todo:
             for item, ts in by.items():
                 plan.add(item, ts)

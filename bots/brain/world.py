@@ -367,8 +367,9 @@ class FreeWorld(ab.World):
             if kind == "cliff":
                 self.cliffs.update(self._box(x, y, 1.5, 1.5))
                 continue
-            half_w, half_h = (0.45, 0.45) if kind == "tree" else (1.6, 1.2)
-            for t in self._box(x, y, half_w, half_h):
+            # a tree blocks from 0.8 above its position to 0.2-0.4 below it (the game's trees.lua). Run 20261203-200443:
+            # one tree beside the labs' pack line refused two belts of it, was never felled, and no pack reached the labs
+            for t in self._box(x, y - 0.2, 0.45, 0.65) if kind == "tree" else self._box(x, y, 1.6, 1.2):
                 self.obstacles.add(t, (x, y))       # every one of them: two trees can cover one tile
             if kind == "tree":
                 self.trees[ab.tile(x, y)] = (x, y)
