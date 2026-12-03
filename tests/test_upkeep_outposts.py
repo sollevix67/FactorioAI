@@ -89,6 +89,21 @@ def test_finishing_a_tier_brings_the_planned_trip_back(monkeypatch):
     assert not upkeep.is_frontier(goals[0])
 
 
+def test_while_the_build_order_has_a_block_ready_the_close_out_only_fixes_what_is_broken(monkeypatch):
+    """Eval boot 315719412: the tier-1 close-out swapped mines and built a copper-cable factory (minutes 63-131)
+    while red science, the build order's next block, waited until minute 145."""
+    crew, w, minute = _crew(unlocked=("electric-mining-drill", "underground-belt", "long-handed-inserter"))
+    crew.base.add(Site("burner_mine", {"resource": "iron-ore", "count": 4}, (0, 0)))
+    crew.base.add(Site("unfinished factory", {}, (20, 0)))
+    crew.power_status = lambda: {"capacity_kw": 3600, "demand_kw": 3300, "stations": 2, "headroom_kw": 300}
+    monkeypatch.setattr(upkeep, "order_front", lambda c: "make-automation-science-pack#0")
+    goals = upkeep.closeout(crew, "tier 1 reached")
+    assert [g["do"] for g in goals] == ["remove"]                # the half-built site: broken, fixed
+    assert "make-automation-science-pack#0 goes up first" in goals[0]["reflex"]
+    monkeypatch.setattr(upkeep, "order_front", lambda c: None)
+    assert len(upkeep.closeout(crew, "tier 1 reached")) > 1        # order done: the whole trip back
+
+
 # ------------------------------------------------------------------ outposts
 def _ore_world(w, box=(40, 0, 70, 20)):
     w.resources = {"iron-ore": {(x, y) for x in range(box[0], box[2]) for y in range(box[1], box[3])}}

@@ -544,15 +544,34 @@ def hold_outposts(crew, goals: list[dict]) -> tuple[list[dict], list[tuple[dict,
     return keep, wait
 
 
+def order_front(crew) -> str | None:
+    """The floorplan build order's front block when it is ready to go up (state "next"), else None."""
+    z = getattr(crew, "zones", None)
+    try:
+        from . import build_order
+        if z is None or not build_order.has_order(z):
+            return None
+        f = build_order.front(z, crew)
+    except Exception:  # noqa: BLE001 - stub crews, a world not planned: no order to wait for
+        return None
+    if f and f.get("state") == "next" and f.get("kind") in ("block", "labs"):
+        return f["key"]
+    return None
+
+
 def closeout(crew, why: str) -> list[dict]:
     """The planned trip back before the next tier: the fixes for what this tier no longer accepts and what is
-    broken, then headroom. Goals carry a reflex tag (stripped before they run) so the log says why."""
+    broken, then headroom. Goals carry a reflex tag (stripped before they run) so the log says why. While the
+    floorplan's build order has a block ready to go up, only what is broken is fixed: the rest waits for the order.
+    Eval boot 315719412: the tier-1 close-out swapped mines and spent 32 game minutes on a copper-cable factory
+    (minutes 63-131) while red science, the order's next block, was proposed only at minute 145."""
     pol = policy(crew)
     goals, seen = [], set()
     rows = []
+    waiting = order_front(crew)
     for s in crew.base.sites:
         for n in needs(crew, s):
-            if not accepted(crew, n, pol) and n["fix"]:
+            if not accepted(crew, n, pol) and n["fix"] and (n["kind"] == "broken" or not waiting):
                 rows.append((0 if n["kind"] == "broken" else 1, n["fix"]))
     for _, fix in sorted(rows, key=lambda r: r[0]):
         key = json.dumps(fix, sort_keys=True)
@@ -564,6 +583,9 @@ def closeout(crew, why: str) -> list[dict]:
     # planners' call, not upkeep's (run 20261121-140755: a close-out upgrade spent 10 minutes on bricks and failed)
     # the fields (prerequisite_goals) and the next patch (ahead_goals) wait while science starves at a short stage;
     # headroom's supply builds answer a measured gap and never wait
+    if waiting:
+        return [{**g, "reflex": f"close-out: {why} (only what is broken: {waiting} goes up first)"[:160]}
+                for g in goals[:CLOSEOUT_MAX_GOALS]]
     pre, ahead = prerequisite_goals(crew), ahead_goals(crew)
     kept, waiting = hold_outposts(crew, pre + ahead)
     live = {id(g) for g in kept}
