@@ -8,6 +8,95 @@ One entry per change that was measured, newest first. Each entry gives:
 
 Keep entries short; the numbers are in results.jsonl.
 
+## 2026-12-03: why running science dies (diagnosis of the 0/10 ladders)
+
+`bus-guard` (commit 0c0f9af, the bus-repair fix) scored almost exactly like the baseline: 0/10, the same dead
+minutes on the same checkpoints. So the failures reproduce. Four agents and I traced them on the game logs:
+
+| Map / stage | What kills science | Where |
+|---|---|---|
+| d1de4b red-to-green, blue-chain | **Segment change-over.** `adopt_bus` keeps old bus pieces on tiles the new segment reuses even when they face another way (red's copper tap stood west, not north). It also takes the old bus up first, poles included: 12 min with no power at red and green, 25 min with no bus. Repair cannot fix a wrong-way plain belt ("rotate it instead"). | zones.adopt_bus, gaps.repair |
+| 3682a2 blue-chain | **Break before make.** `rework_old` takes the only circuit block up inside the bus goal. The new design fails (it uses fast undergrounds the place call refuses, from an old save's stored kit), and green runs dry. | zones.rework_old, zones.segment kit |
+| 3682a2 green-to-plastic | **A purge cut the plate feed.** Iron ore got onto the bus head's plate belt; the purge turned every side join dead, including the iron-plate one. | purity._stop_leak |
+| 148b5e green-to-plastic, blue-chain | **Research goes idle.** `auto_research` only picks techs on the rocket path; once its red+green ones are done and blue isn't made, the labs stop, red and green back up to a halt (scored as dead). Then 4,768 instant lab rounds and 1,878 instant waits (a wait begun with idle labs returned at once). | crew.auto_research, crew.wait, Foreman._labs_starving |
+| boot (both seeds) | **Power dies.** A belt-fed station replaces the hand-fed one, taps its water, then the replace removes the old station with its pump: no power for the last 85-95 of 150 min. A stale no_power count sent ~500 "connect" goals in a row. The build order put a second gear block before red. | crew._remove, crew._connect, build_order.steps_of |
+| d1de4b green-to-plastic | Long side goals while science is dead: an underground-belt mall block (61 min), a copper-cable block (36 min); the stall text said "no factory makes red, green" while both stood starved. | mall.check, crew.research_stall |
+
+Noted, not changed (needs your OK): the scorer counts a burner-to-electric mine upgrade or a mined-out mine's
+removal as a "teardown", which fails the boot guard; the guard was meant for working production blocks.
+
+### Rounds tonight (rules profile, ladder, 10 games at once from round 2)
+
+- **`science-alive`** (15335bb): stopped after about 60 game minutes, because d1de4b already showed the same deaths
+  at the same minutes. That led to two findings:
+  - Segment 2's bus reuses most of segment 1's tiles, so "take up only what is in the way" still took up 10 poles
+    and 400 belts first. Now each stale piece comes up just before a new piece needs its tile.
+  - **Underground hijacks.** Factorio pairs a new underground with any old one in reach, and flips it to do so. A
+    bus exit placed inside the old bus's iron pair cut iron to every factory (green-d1de4b, minute 227). Eight more
+    flipped onto the line feeding red and green. Now `ug_hijack` takes such a piece back up and leaves a gap.
+- **`science-alive-2`** (2b85896): 0/10 (baseline 0/10). `compare` says worse somewhere, so it is not pushed.
+
+  | Game | Dead science, baseline → now (min) | Notes |
+  |---|---|---|
+  | d1de4b red-to-green | red 127 → 100, green 112 → 77 | green target at 39 min |
+  | 3682a2 red-to-green | target 85 → 164 min | red dead 27, so the guard fails |
+  | d1de4b green-to-plastic | red 197 → 185, green 197 → 178 | |
+  | 148b5e green-to-plastic | red 135 → 98, green 128 → 134 | the goal loop is gone: 181 goals instead of 4,660 |
+  | 3682a2 green-to-plastic | green 57 → 83 | worse |
+  | blue-chain, all three | worse | |
+  | boot, both seeds | not met | baseline seed 828 met it at 117 min |
+
+  What the logs showed for this round:
+  - **Two buses on one spine.** A slot factory's "bus first" made a new bus site for segment 2 on top of segment
+    1's live bus, before the bus goal had adopted it. Fixed in round 3: every lay adopts first.
+  - **Labs taken up before any blue existed** (3682a2 blue, research stopped for 150 min). Fixed in round 3: the
+    labs wait for the new era's pack.
+  - **The reworked circuit block starves** once the new bus is laid, and its replace waited 130 min in the queue.
+    Fixed after round 3 started: the replace goes to the front.
+  - **Boot.** The tier-1 close-out (mine swaps, a copper-cable factory, 63-131 min) ran before red; red was proposed
+    only at minute 145. Fixed in round 3: the close-out fixes only what is broken while the build order has a block
+    ready. On seed 828 the bus head's plate belt is polluted by an outpost's ore trunk, which side-loads into it
+    (minute 66.7: a smelter column's ore port was put on the plate belt's tile). Not fixed yet.
+  - **The biggest remaining cause: era change-overs re-route the whole bus.** On d1de4b red-to-green, segment 2
+    meant 836 pieces moved (247 facing the wrong way) over 41 min, and segment 3 another 46 min. Copper died during
+    the first. The planner tries `relay` (keep the old lanes) but falls back to a fresh bus whenever the kept lanes
+    clash (zones.py, `_design_segment`: "the whole bus planned again"). Making that fallback gentle, or planning the
+    bus once for the final era, is the structural fix (progress-plan phase 3).
+- **`science-alive-3`** (e0705db): stopped at about 60 game minutes. On d1de4b, segment 3 had opened while segment
+  2's bus was never laid, so adoption found no segment-2 bus and made a new one. Fixed: adoption walks back to the
+  newest bus that stands.
+- **`science-alive-4`** (e780f6f, every fix above): **0/10, `compare` says worse somewhere.** Not pushed.
+
+  | Game | Baseline | science-alive-4 |
+  |---|---|---|
+  | boot 315719412 | red never automated | red target at 143 min (red dead 44) |
+  | boot 828074920 | red at 117 | **red at 88**, dead 14; fails only on "teardowns" (burner-mine upgrades) |
+  | d1de4b red-to-green | dead 127 / 112 | dead 101 / 78 |
+  | 3682a2 red-to-green | target at 85 | not reached (red dead 29) |
+  | d1de4b green-to-plastic | dead 197 / 197 | dead 204 / 188 |
+  | 148b5e green-to-plastic | dead 135 / 128 | dead 122 / 107; no goal loop |
+  | 3682a2 green-to-plastic | dead 16 / 57 | dead 10 / 93 |
+  | blue-chain 148b5e | dead 29 / 69 | dead 31 / 66 |
+  | blue-chain d1de4b | dead 168 / 100 | dead 215 / 210 |
+  | blue-chain 3682a2 | green dead 114 | green dead 227 |
+
+  - **Boot improved clearly:** the close-out gate, the pump fix and the connect fix.
+  - Science that dies at an **era change-over did not get better.**
+    - Every segment change re-routes the live bus, and a slot factory's "bus first" re-routes it too.
+    - The new line ends with gaps it cannot place, while the old pieces on shared tiles are already gone.
+    - d1de4b green-to-plastic: copper is cut at minute 230 in every round.
+- **Decision:**
+  - The code stays on branch `science-alive` (pushed). Local main is set back to eb3a187 for the bot code, so
+    nothing unmeasured reaches the stream.
+  - The rounds' data and this log are on main.
+- **Next, in this order:**
+  1. **Per-line make before break on a bus change-over:** re-route a network only when every tile of its new
+     route can be placed, else keep its old line standing. Better still, plan the bus once for the final era
+     (`relay` moves about a third of the old pieces even on the test map: 556 of 1,715 dropped, 55 turned).
+  2. **Ore trunk into a plate belt:** a column's ore port put on the bus head's plate tile (boot 828, 3682a2).
+  3. **Scorer, your call:** count a teardown only for a production block (factory, labs, workshop, slot), not for a
+     burner-mine upgrade. Boot 828 would then pass.
+
 ## 2026-12-02: baseline results (commit eb3a187)
 
 **Rules ladder** (`baseline-1201`, 10 evals, no LLM): **0 of 10 passed**.
