@@ -4163,12 +4163,16 @@ def lay_bus(crew, n: int, items, extra=()) -> str:
     if not jobs:
         return "segment has no bus"
     items = set(items) | oil_lines(crew, seg)
+    # a segment that took over from the last one adopts its bus first, whichever goal lays it: a slot factory's
+    # "bus first" made a second bus site for segment 2 on top of segment 1's live one (eval green-d1de4b: its
+    # undergrounds paired into the old bus's pairs and cut copper and iron to every factory)
+    adopted = adopt_bus(crew, n) if bus_site(crew, n) is None else ""
     site = bus_site(crew, n, create=True)
     laid = set(site.params.setdefault("laid", []))
     partial = set(site.params.setdefault("partial", []))      # in use, laid only as far as the standing blocks
     names = ["bus:poles"] + [f"bus:{i}" for i in sorted(items) if f"bus:{i}" in jobs]
     todo = [nm for nm in names if nm.split(":", 1)[1] not in laid or nm.split(":", 1)[1] in partial]
-    msg = ""
+    msg = f"{adopted}; " if adopted else ""
     if todo:
         # a slot factory built before the labs has its output chest where its product's line injects: the chest
         # comes up first, and the factory puts it on the bus from now on
@@ -4983,6 +4987,23 @@ def rework_old(crew, n: int) -> list[str]:
                 r["done"] = True
                 notes.append(f"{blk.key} rework queued for {blk.slot.id} (the old block stands until then)")
             continue
+        if site is not None and site.kind == "labs" and not r.get("dropped"):
+            # the labs are reworked for the new era's pack lanes; until a new pack is made the old labs research
+            # with what they have. Eval blue-3682a2 took them up at segment 2's bus goal, long before any blue: the
+            # research stopped and red and green backed up to a halt. Tried again at the next bus goal
+            new = {pt.get("item") for pt in (getattr(blk, "ports", None) or []) if pt.get("io") == "in"} if blk else set()
+            packs = [p for p in ("chemical-science-pack", "production-science-pack", "utility-science-pack")
+                     if not new or p in new]
+            makes = getattr(crew, "makes", None)
+
+            def made(p: str) -> bool:
+                try:
+                    return bool(makes(p))
+                except Exception:  # noqa: BLE001 - a stub crew: not known to be made
+                    return False
+            if makes is not None and not any(made(p) for p in packs):
+                notes.append(f"site {site.id} ({r['key']}) keeps its design until the new era's packs are made")
+                continue
         if site is not None:
             try:
                 crew.remove(site.id, force=True)
