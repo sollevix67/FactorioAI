@@ -7,7 +7,8 @@ import pytest
 
 from brain import upgrade, upkeep
 from brain.assess import oil_alerts, relocate_fix
-from brain.modules import Site
+from brain.crew import Foreman
+from brain.modules import BuildError, Site
 from brain.outposts import SmelterColumn
 from brain.roadmap import plate_supply
 from test_fuel_and_links import GridWorld
@@ -498,6 +499,29 @@ def test_packs_the_last_lab_round_could_not_place_call_no_new_round():
     assert fm._labs_starving()                             # green on hand: the labs can use that
     w.inventory = {"automation-science-pack": 180}
     assert fm._labs_starving()                             # more red since: worth another look
+
+
+def test_a_lab_round_that_moves_nothing_fails_and_calls_no_new_one_for_a_while():
+    """Eval free-form, map 315719412: an empty factory chest sent the crew on 1,161 lab rounds in 190 minutes."""
+    crew, w, _ = _crew()
+    w.research = {"current": "automation"}
+    w.now_tick = lambda: 1000
+    crew.research_stall = lambda *a: None
+    labs = crew.base.add(Site("labs", {"count": 1}, (30, 0), labs=[(30.5, 0.5)], health={"missing_science_packs": 1}))
+    crew.base.add(Site("factory", {}, (0, 0), chests=[(1.5, 1.5, "automation-science-pack")]))
+    crew.kn.techs = {"automation": {"unit_ingredients": [{"name": "automation-science-pack"}]}}
+    crew.foreman = Foreman(crew)
+    crew.foreman._labs = lambda hard: 0                    # the chest was empty
+    w.inventory = {}
+    assert crew.foreman._labs_starving()                   # a chest that may hold packs: worth a look
+    with pytest.raises(BuildError, match="no science pack went into the labs"):
+        crew.feed(labs.id, "automation-science-pack", 1)
+    assert not crew.foreman._labs_starving()
+    w.inventory = {"automation-science-pack": 5}
+    assert crew.foreman._labs_starving()                   # packs on hand are always worth a round
+    w.inventory = {}
+    w.now_tick = lambda: 1000 + 11 * 3600
+    assert crew.foreman._labs_starving()                   # ... and the chest, after a while
 
 
 # ------------------------------------------------------------------ a line lends only past its last furnace

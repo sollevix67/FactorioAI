@@ -3745,9 +3745,15 @@ class Crew:
             before = self.foreman.hand_packs
             if self.research_stall():
                 self._top_up_stalled(self.w.research or {})   # a handful left: crafted on this round
-            self.foreman._labs(True)
+            put = self.foreman._labs(True)
             held = {k: v for k, v in self.w.inventory.items() if k.endswith("science-pack") and v}
             self.foreman.lab_left = dict(held)   # what the labs would not take: no reason to come back for it
+            if put < 10:                         # the chests are as good as empty for now
+                self.foreman.lab_empty = self.w.now_tick()
+            if not put:
+                # nothing went in: a failure, so the repeat guards see it (eval free-form, map 315719412: 1,161
+                # rounds in 190 minutes that moved nothing, and nothing else was built)
+                raise BuildError("no science pack went into the labs: none on hand or in a chest that they take")
             return (f"lab round done: packs taken to the labs ({self.foreman.hand_packs - before} crafted by hand)"
                     + (f"; still carrying {held}" if held else ""))
         count = max(1, min(400, int(count)))
@@ -9614,7 +9620,12 @@ class Foreman:
         linked = self.crew.science_links
         stored = {what for s in base.sites for x, y, what in s.chests
                   if what.endswith("science-pack") and (x, y) not in linked}
+        if self.lab_empty is not None and self.crew.w.now_tick() - self.lab_empty < self.LAB_EMPTY_MIN * 3600:
+            stored = set()                   # the last round found those chests empty
         return bool(need & (have | stored)) if need else bool(have)
+
+    LAB_EMPTY_MIN = 10             # after a lab round that found no packs, only packs on hand are worth another
+    lab_empty: int | None = None   # when that was
 
     def _keep_labs_busy(self, quiet: bool = False) -> str | None:
         """The technology the labs are on, after queueing the next one if they had none. None: nothing to do."""
@@ -9647,14 +9658,16 @@ class Foreman:
 
     RESEARCH_AHEAD = 2             # technologies queued behind the one in hand
 
-    def _labs(self, feed_hard: bool) -> None:
+    def _labs(self, feed_hard: bool) -> int:
+        """One round of the labs; returns how many packs went in."""
+        put = 0
         w, kn, base = self.crew.w, self.crew.kn, self.crew.base
         labs = [p for s in base.of("labs") for p in s.labs]
         if not labs:
-            return
+            return put
         cur = self._keep_labs_busy()
         if not cur:
-            return
+            return put
         # every pack the research in hand and the next few in the queue use: a feeder full of them carries the
         # labs through several technologies without a visit
         techs = [cur] + [t for t in ((w.research or {}).get("queue") or []) if t != cur][:3]
@@ -9700,23 +9713,26 @@ class Foreman:
             for f in feeders:                         # bulk into each feeder that runs low
                 have = held.get(f, {}).get(pack, 0)
                 if have < FEEDER_TARGET // 2 and w.inventory.get(pack, 0) > 0:
-                    self.fed_feeders += w.insert(f[0], f[1], pack, FEEDER_TARGET - have)
+                    n = w.insert(f[0], f[1], pack, FEEDER_TARGET - have)
+                    self.fed_feeders += n
+                    put += n
             if bare and w.inventory.get(pack, 0) > 0:     # rows without a feeder (none could be added): by hand
                 per = max(1, w.inventory[pack] // len(bare))
                 for x, y in bare:
-                    w.insert(x, y, pack, per)
+                    put += w.insert(x, y, pack, per)
             if heads and w.inventory.get(pack, 0) > 0 and (pack not in belted or not plain):
                 # the station passes it down its row; packs carried anyway (out of labs taken down, a round
                 # before) go in too rather than riding along (run 20261125-214645: every lab round ended
                 # "still carrying 35 automation-science-pack")
                 per = max(1, w.inventory[pack] // len(heads))
                 for x, y in heads:
-                    w.insert(x, y, pack, per)
+                    put += w.insert(x, y, pack, per)
             slot_labs = [q for s in off_bus for q in s.labs]
             if slot_labs and w.inventory.get(pack, 0) > 0:
                 per = max(1, w.inventory[pack] // len(slot_labs))
                 for x, y in slot_labs:
-                    w.insert(x, y, pack, per)
+                    put += w.insert(x, y, pack, per)
+        return put
 
     def _feeder_contents(self, feeders: list) -> dict:
         """What each feeder chest holds (remote looks, no walking)."""
