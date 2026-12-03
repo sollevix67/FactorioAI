@@ -20,10 +20,10 @@ profiles:
             --fixer-max-cost, "0.5", --designer-max-cost, "1"]
 
 budget:
-  eval_daily_usd: 15        # full-profile evals stop starting once today's eval spend passes this (the stream and
+  eval_daily_usd: 2         # full-profile evals stop starting once today's eval spend passes this (the stream and
                             # the evals share the machine's daily cap in .env)
-  parallel: 3               # games at once (each its own Docker slot; the stream keeps slot freeplay-slot0).
-                            # One game is ~30% of a core and ~250 MB plus its bot: 3 fit beside the stream on this PC
+  parallel: 10              # games at once (each its own Docker slot; the stream keeps slot freeplay-slot0).
+                            # One game is ~30% of a core and ~250 MB plus its bot (the user OK'd 10)
   stop_grace_real_min: 3    # after the budget, the bot gets this long to save and exit before it is killed (the
                             # score is cut at the budget anyway, and autosaves every 20 min give later checkpoints)
   stall_real_min: 15        # no game-minute progress for this long: the eval ends as "stalled"

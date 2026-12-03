@@ -154,3 +154,21 @@ def test_grow_is_a_goal_the_deciders_may_give_and_the_report_says_how_much_room_
     assert "grew in place" in note and crew.w.run.placed
     with pytest.raises(BuildError, match="cannot grow in place"):
         Crew.grow(crew, {"do": "grow", "site": other.id})
+
+
+# blocks that don't grow in place yet, and why: a faster machine or a copy is their way up
+FULL_FROM_THE_START = {"electric-furnace", "productivity-module", "transport-belt", "inserter"}
+
+
+def test_every_planned_factory_can_be_expanded_in_its_own_slot():
+    """A block is built for today's rate. Its slot, its taps and its out belt let it reach more, like red and green."""
+    from brain import slot_grow
+    scan, w, z, seg = fresh_zones()
+    stuck = []
+    for b in list(seg.blocks) + list(seg.__dict__.get("future") or []):
+        if b.spec.kind != "make" or not b.ok:
+            continue
+        if slot_grow.extend(b.wd.design, b.spec, seg.kit, slot_tiles=set(b.slot.tiles), to_world=b.wd.tile) is None:
+            stuck.append(b.product)
+    assert set(stuck) <= FULL_FROM_THE_START, stuck
+    assert len({b.product for b in seg.__dict__["future"]}) > 5         # (blue and purple's blocks are in the plan)

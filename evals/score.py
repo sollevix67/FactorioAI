@@ -12,6 +12,7 @@ Only what happened within the scenario's budget counts. A run that overruns whil
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 TICKS_PER_MIN = 3600.0
@@ -123,6 +124,15 @@ def events(run: Path) -> list[dict]:
     return out
 
 
+def upgrade(end: dict) -> bool:
+    """Did this goal put a better building in the old one's place (a burner mine made electric)? That is no teardown.
+    The same kind built again is one, and so is a removal."""
+    new = re.search(r"'module': '(\w+)'", str(end.get("goal", "")))
+    old = re.search(r"removed site \d+ \((\w+)\)", str(end.get("result", "")))
+    return bool(str(end.get("goal", "")).startswith("replace ") and new and old and new[1] != old[1]
+                and not new[1].startswith("burner"))
+
+
 def spend(run: Path) -> float:
     try:
         live = json.loads((run / "bot_live.json").read_text(encoding="utf-8"))
@@ -209,8 +219,8 @@ def score(run: Path, scenario: dict, start: float | None = None) -> dict:
     failed = [e for e in ends if not e.get("ok")]
     forbids = sum(1 for e in ev if e.get("kind") == "oversee" for c in e.get("changes") or []
                   if str(c).startswith("forbid "))
-    teardowns = sum(1 for e in ends if e.get("ok") and any(w in str(e.get("goal", ""))[:60]
-                                                           for w in ("'force': True", "rework")))
+    teardowns = sum(1 for e in ends if e.get("ok") and not upgrade(e) and any(
+        w in str(e.get("goal", ""))[:60] for w in ("'force': True", "rework")))
     reached = sorted((k for k, m in miles.items() if start <= m <= end), key=lambda k: miles[k])
     guards = scenario.get("guards") or {}
     health = []

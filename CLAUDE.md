@@ -65,7 +65,7 @@ and new rows stop being comparable.
   started.
 - **Git:** pushing bot code to walrider1/FactorioAI is pre-approved. Never push to tesserac-ai repos. Author
   `walrider1 <55489436+walrider1@users.noreply.github.com>`.
-- **Three eval games at once at most** (`budget.parallel`). Check `python -m evals status` before starting more.
+- **Ten eval games at once at most** (`budget.parallel`). Check `python -m evals status` before starting more.
 
 ## Where things are
 

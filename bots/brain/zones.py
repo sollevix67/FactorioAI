@@ -44,7 +44,8 @@ YARD_MAX_HALF = 90        # ... and at most this far
 YARD_MARGIN = 10          # beyond the outermost opening building in it
 YARD_REACH = 90           # buildings further than this from the centre are not the opening's (outposts, far mines)
 SITE_MARGIN = 2           # reserved land keeps this far from any building of ours, its lanes and keepouts
-HEAD = 26                 # spine tiles from its start kept for the head terminals (plates come in there by trunk)
+HEAD = 32                 # spine tiles from its start kept for the head terminals (plates come in there by trunk)
+HEAD_ROOM = 6             # ... the last of them free, so plates cross to the other half before the first block
 HEAD_GAP = 4              # head terminals are this far apart (two bus taps side by side need four)
 SPARE_SLOTS = 2           # make slots reserved beyond the era's blocks: a second copy, or a slot a design fits better
 # General slots: more reserve slots along the spine for factories no era plans (belts, inserters, pipes, the next
@@ -118,6 +119,10 @@ SCIENCE_PACKS = frozenset(("automation-science-pack", "logistic-science-pack", "
                            "military-science-pack", "production-science-pack", "utility-science-pack",
                            "space-science-pack"))
 GROW_TARGET_REPEAT_MIN = 6.0   # a block short of its era's rate asks to grow again this often (each step 1.5x)
+MALL_PLAN = ("transport-belt", "inserter")    # mall blocks with their bus taps planned from the start
+MALL_PER_MIN = 10.0
+STEADY_SWAPS = 60         # standing belts a new block's taps may turn into undergrounds (each swapped in place)
+STEADY = True              # new plans keep every laid bus line on its lane and only add to it (steady_bus.py)
 SEGMENT_ZONES = ("make", "science")       # smelting stays with the brain's fields; the spine head gets their lines
 # a segment opens only once these are unlocked (and see ready()). The strip designer needs assemblers and
 # long-handed inserters (automation): the zones test, seed 737373, researched logistics first, and segment 1
@@ -1769,8 +1774,13 @@ class Zones:
                                    "growth": any(b.growth for b in seg.blocks), "keep_cover": True,
                                    "keep_all": lin, "final_labs": final_labs(self, n),
                                    "targets": dict(seg.__dict__.get("targets") or {})})
+        if fresh and seg.bus is not None and "tags" in seg.bus.__dict__:
+            # the bus as planned is kept: what is laid never depends on working the plan out again
+            self.opened[n]["steady"] = True
+            self.steady_bus = seg.bus
+            self._fix_designs(seg.blocks + list(seg.__dict__.get("future") or []))
         if fresh:                                # plastic and sulfur from the oil corridor (oil_zone.py), for good
-            oil = seg.__dict__.get("oil_terms") or []
+            oil = seg.__dict__.get("oil_terms") or seg.__dict__.get("future_oil") or []
             self.opened[n]["oil_terms"] = [(t.item, t.io, (int(t.tile[0]), int(t.tile[1]))) for t in oil]
             if oil:
                 from .oil_zone import keep_terminals
@@ -1860,6 +1870,25 @@ class Zones:
             except Exception:  # noqa: BLE001
                 return None
         return None
+
+    def fixed_design(self, key: str):
+        """(slot, atlas Design, rate) of a planned block, built or not: its ports are on the bus, so it is built as it
+        was planned (its rate then grows in place). None: not planned yet, or its slot is gone."""
+        rec = (self.__dict__.get("fixed") or {}).get(key)
+        slot = self.slot_of(rec["slot"]) if rec else None
+        if slot is None:
+            return None
+        from atlas.design.memory import from_json
+        return slot, from_json(rec["design"]), rec["per_s"]
+
+    def _fix_designs(self, blocks) -> None:
+        from atlas.design.memory import to_json
+        fixed = self.__dict__.setdefault("fixed", {})
+        for b in blocks:
+            if b.ok and b.key not in fixed:
+                fixed[b.key] = {"slot": b.slot.id, "per_s": float(b.spec.per_s), "design": to_json(b.wd.design),
+                                "copy": b.growth or b.n > 1 and not b.spec.id.startswith("extra-")
+                                and b.product not in GROWTH_SKIP and not b.key.endswith("#0")}
 
     def block_by_key(self, key: str) -> SegBlock | None:
         for n in self.live():
@@ -1982,7 +2011,8 @@ class Zones:
         if item is not None and item in self.planned_items():
             return []
         claimed = self.__dict__.get("claimed") or {}
-        used = set()
+        # a slot planned for another block (its taps are on the bus) is not general
+        used = {r["slot"] for k, r in (self.__dict__.get("fixed") or {}).items() if k != f"extra-{item}#0"}
         for n in self.live():
             used |= {b.slot.id for b in self.segment(n).blocks if b.ok}
         return sorted((s for s in self.slots if s.zone == "reserve" and s.corridor == "spine" and s.id not in used
@@ -2151,23 +2181,25 @@ def _claim(kind: str, cid: str, role: str):
 
 
 # ==================================================================== designing a segment
-def _head_terminals(fp, items: list[str], rates: dict[str, float]) -> list:
-    """Source terminals at the spine's head, left edge first, HEAD_GAP apart: where trunks bring plates in."""
+def _head_terminals(fp, items: list[str], rates: dict[str, float], at: dict | None = None) -> list:
+    """Source terminals at the spine's head, left edge first, HEAD_GAP apart: where trunks bring plates in. An item in
+    `at` keeps that tile (its line stands)."""
     from atlas.layout.bus import TAIL, Terminal, runs_of
     sp = fp.corridors["spine"]
     runs = runs_of(sp)
     r = runs[0]
     lo = r.span()[0]
     out = []
-    per_side = max(1, (HEAD - TAIL - 6) // HEAD_GAP + 1)
-    for k, item in enumerate(items):
-        # the left edge first (where an old world's head terminals stand), then the right edge: era 3 brings in
-        # seven or more items and the head holds five a side. Run review: the sixth and seventh were dropped
-        side, j = (0, k) if k < per_side else (sp.width - 1, k - per_side)
-        if j >= per_side:
-            break                                # more than both edges hold: design_segment reports it
-        pos = lo + TAIL + 2 + HEAD_GAP * j
-        out.append(Terminal(item, "src", r.tile(pos, side), rates.get(item, 0.0), owner=f"head:{item}"))
+    per_side = max(1, (HEAD - HEAD_ROOM - TAIL - 6) // HEAD_GAP + 1)
+    # the left edge first (where an old world's head terminals stand), then the right edge: era 3 brings in seven or
+    # more items and the head holds five a side. Run review: the sixth and seventh were dropped
+    at = {i: (int(t[0]), int(t[1])) for i, t in (at or {}).items()}
+    free = [t for side in (0, sp.width - 1) for j in range(per_side)
+            for t in [r.tile(lo + TAIL + 2 + HEAD_GAP * j, side)] if t not in at.values()]
+    for item in items:
+        tile = at.get(item) or (free.pop(0) if free else None)
+        if tile is not None:                     # more than both edges hold: design_segment reports it
+            out.append(Terminal(item, "src", tile, rates.get(item, 0.0), owner=f"head:{item}"))
     return out
 
 
@@ -2253,17 +2285,32 @@ def _design_segment(z: Zones, n: int, kit, fp, growth: bool = False, skip: froze
     # kit had moved on to faster machines. A segment opened before this rule keeps the plan it opened with
     cover = KEEP_COVER and (z.opened.get(n) or {}).get("keep_cover", n not in z.opened)
     linear = keep_all(z, n)
+    # a world whose bus was laid the old way keeps the old way: a steady bus rarely grows from one (15 of 22 maps: no)
+    laid = prev.bus if prev is not None else None
+    steady = STEADY and (z.opened.get(n) or {}).get("steady", n not in z.opened and (
+        laid is None or "tags" in laid.__dict__))
     targets: dict[str, float] = {}
     prev_by_key = {b.key: b for b in (prev.blocks if prev is not None else []) if b.ok and not b.growth}
     prev_copies = {b.key: b for b in (prev.blocks if prev is not None else []) if b.ok and b.growth}
     plan = [(s, False) for s in specs]
-    if growth:                             # copies for the spare slots the era's own blocks leave free
+    fixed = (z.__dict__.get("fixed") or {}) if steady and linear else None
+    if growth and fixed is not None:       # the copies were planned with the world's bus (_later_eras)
+        own, ids = {}, {}
+        for s in specs:
+            own[f"{s.id}#{ids.get(s.id, 0)}"] = s
+            ids[s.id] = ids.get(s.id, 0) + 1
+        for key in fixed:
+            sid = key.rsplit("#", 1)[0]
+            if key not in own and sid in ids and sid not in skip and fixed[key].get("copy"):
+                plan.append((next(s for s in specs if s.id == sid), key))
+    elif growth:                           # copies for the spare slots the era's own blocks leave free
         plan += [(s, True) for s in growth_specs([s for s in specs if s.id not in skip],
                                                  min(SPARE_SLOTS, len([sl for sl in spare if sl.id not in used])))]
     for spec, grow in plan:
         copy = counts.get(spec.id, 0)
         counts[spec.id] = copy + 1
-        key = f"{spec.id}#{copy}"
+        key = grow if isinstance(grow, str) else f"{spec.id}#{copy}"
+        grow = bool(grow)
         extra = spec.id.startswith("extra-")       # extras use the spare slots: the make slots are the eras'
         own = [s for s in by_zone.get(spec.zone, []) if s.id not in used] if not (grow or extra) else []
         kept_slot = keep.get(key)
@@ -2302,6 +2349,8 @@ def _design_segment(z: Zones, n: int, kit, fp, growth: bool = False, skip: froze
             continue
         built_here = key in ((z.opened.get(n) or {}).get("built") or {}) or key in built_prev
         saved = z.saved_design(key) if (not grow or built_here) else None
+        if saved is None and steady:
+            saved = z.fixed_design(key)
         if saved is not None and saved[0].id not in used and (linear or built_here or abs(
                 float(saved[2] or 0) - float(spec.per_s)) <= 0.02 * float(spec.per_s)):
             # the block stands: its own design, as it was built, in its slot (the block memory). A plan worked out
@@ -2326,6 +2375,9 @@ def _design_segment(z: Zones, n: int, kit, fp, growth: bool = False, skip: froze
             free = [sl for sl in spare if sl.id not in used and sl.id not in held]
             if extra:                      # never a copy's slot; nor one add_extra found clashing (it grew the spine)
                 free = [sl for sl in free if sl.id not in copy_slots and sl.id not in avoid]
+            if steady and (grow or extra):           # nor a later era's
+                kept = {r["slot"] for k2, r in (z.__dict__.get("fixed") or {}).items() if k2 != key}
+                free = [sl for sl in free if sl.id not in others and sl.id not in kept]
             tries = own[:1] + free
         best = None
         for slot in tries:
@@ -2356,50 +2408,18 @@ def _design_segment(z: Zones, n: int, kit, fp, growth: bool = False, skip: froze
             used.add(b.slot.id)
     if targets:
         seg.__dict__["targets"] = targets
-    made = {b.product for b in seg.blocks if b.ok}
-    need: dict[str, float] = {}
-    for b in seg.blocks:
-        for item, rate in b.spec.bus_in.items():
-            if item not in made and item not in SCIENCE_PACKS:   # a pack no block makes yet: a later era's lane
-                need[item] = need.get(item, 0.0) + rate
-    sourced = made | set(need)
-    # the oil block (oil_zone.py): plastic and sulfur come onto the bus at the oil corridor's terminals, not by
-    # trunk into the head; the coal its plastic takes leaves the bus there (so the head brings coal in)
-    oil_terms = _oil_terms(z, n, kit, fp, need, [tile for b in seg.blocks if b.ok for _, tile in b.wd.port_tiles()])
-    if oil_terms:
-        for t in oil_terms:
-            if t.io == "src":
-                need.pop(t.item, None)
-            else:
-                need[t.item] = need.get(t.item, 0.0) + t.rate
-        seg.__dict__["oil_terms"] = oil_terms
-        seg.__dict__["oil_demand"] = {t.item: t.rate for t in oil_terms if t.io == "sink"}
-    order = [i for i in ("iron-plate", "copper-plate", "steel-plate", "stone-brick", "coal", "stone") if i in need]
-    order += sorted(i for i in need if i not in order)
-    seg.head = _head_terminals(fp, order, need)
-    if len(seg.head) < len(order):
-        seg.problems.append(f"the spine head holds {len(seg.head)} head lines, this plan needs {len(order)} "
-                            f"({', '.join(order[len(seg.head):])} left out)")
-    terms = list(seg.head) + list(oil_terms)   # the same objects: design_bus locates them (run, pos, side)
-    # a planned copy's packs are no source of the labs' lines: Atlas keeps one line per spine half and drops one
-    # with no labs on its side, so a copy on the labs' side took the line and the original block (the one that is
-    # built) had none (the fixture map: green's line ran from its copy in reserve-0, nothing from make-3)
-    lab_packs = {i for b in seg.blocks if b.ok and b.spec.kind == "labs" for i in b.spec.bus_in}
-    for b in seg.blocks:
-        if not b.ok:
-            continue
-        for p, tile in b.wd.port_tiles():
-            for item in p.items:
-                b.ports.append({"io": p.io, "item": item, "tile": tile, "x": p.x, "rate": p.rate.get(item, 0.0)})
-                if b.growth and p.io == "out" and item in lab_packs:
-                    continue
-                if p.io == "in" and item not in sourced:
-                    continue                     # the labs' lane for a later era's pack: no line until it is made
-                terms.append(Terminal(item, "src" if p.io == "out" else "sink", tile, p.rate.get(item, 0.0),
-                                      owner=f"{b.key}@{b.slot.id}"))
+    old_bus = None
+    if steady:
+        old_bus = z.__dict__.get("steady_bus") or (prev.bus if prev is not None else None)
+    heads = {t.item: t.tile for ln in (old_bus.lines.values() if old_bus is not None else ()) for t in ln.terms
+             if t.io == "src" and t.owner.startswith("head:")}
+    terms, sourced = _terminals(z, n, kit, fp, seg, heads)
+    oil_terms = seg.__dict__.get("oil_terms") or []
     if not any(t.io == "sink" for t in terms):
         return seg
     patched = prev is not None and prev.bus is not None and not fresh_bus
+    if steady:
+        return _steady_segment(z, n, kit, fp, seg, terms, sourced, old_bus, growth, skip)
     if patched:
         # the last era's bus stands: re-planned around it, its untouched lines kept on their lanes
         from atlas.layout.bus import relay
@@ -2453,6 +2473,182 @@ def _design_segment(z: Zones, n: int, kit, fp, growth: bool = False, skip: froze
         # the lanes kept from the last era clash with the new lines (map 3505858087): the whole bus planned again
         return design_segment(z, n, kit, fp, growth=growth, skip=skip, fresh_bus=True)
     return seg
+
+
+def _terminals(z: Zones, n: int, kit, fp, seg: Segment, heads: dict | None = None) -> tuple[list, set]:
+    """Plan n's ports on the spine as bus terminals: the head's plates (seg.head; an item in `heads` keeps its tile),
+    the oil corridor's, and every block's (b.ports). Also the items the bus has (others: no line yet)."""
+    from atlas.layout.bus import Terminal
+    made = {b.product for b in seg.blocks if b.ok}
+    need: dict[str, float] = {}
+    for b in seg.blocks:
+        for item, rate in b.spec.bus_in.items():
+            if item not in made and item not in SCIENCE_PACKS:   # a pack no block makes yet: a later era's lane
+                need[item] = need.get(item, 0.0) + rate
+    sourced = made | set(need)
+    # the oil block (oil_zone.py): plastic and sulfur come onto the bus at the oil corridor's terminals, not by
+    # trunk into the head; the coal its plastic takes leaves the bus there (so the head brings coal in)
+    oil_terms = _oil_terms(z, n, kit, fp, need, [tile for b in seg.blocks if b.ok for _, tile in b.wd.port_tiles()])
+    if oil_terms:
+        for t in oil_terms:
+            if t.io == "src":
+                need.pop(t.item, None)
+            else:
+                need[t.item] = need.get(t.item, 0.0) + t.rate
+        seg.__dict__["oil_terms"] = oil_terms
+        seg.__dict__["oil_demand"] = {t.item: t.rate for t in oil_terms if t.io == "sink"}
+    order = [i for i in ("iron-plate", "copper-plate", "steel-plate", "stone-brick", "coal", "stone") if i in need]
+    order += sorted(i for i in need if i not in order)
+    seg.head = _head_terminals(fp, order, need, heads)
+    if len(seg.head) < len(order):
+        seg.problems.append(f"the spine head holds {len(seg.head)} head lines, this plan needs {len(order)} "
+                            f"({', '.join(sorted(set(order) - {t.item for t in seg.head}))} left out)")
+    terms = list(seg.head) + list(oil_terms)   # the same objects: design_bus locates them (run, pos, side)
+    # a planned copy's packs are no source of the labs' lines: Atlas keeps one line per spine half and drops one
+    # with no labs on its side, so a copy on the labs' side took the line and the original block (the one that is
+    # built) had none (the fixture map: green's line ran from its copy in reserve-0, nothing from make-3)
+    lab_packs = {i for b in seg.blocks if b.ok and b.spec.kind == "labs" for i in b.spec.bus_in}
+    for b in seg.blocks:
+        if not b.ok:
+            continue
+        b.ports = []
+        for p, tile in b.wd.port_tiles():
+            for item in p.items:
+                b.ports.append({"io": p.io, "item": item, "tile": tile, "x": p.x, "rate": p.rate.get(item, 0.0)})
+                if b.growth and p.io == "out" and item in lab_packs:
+                    continue
+                if p.io == "in" and item not in sourced:
+                    continue                     # the labs' lane for a later era's pack: no line until it is made
+                terms.append(Terminal(item, "src" if p.io == "out" else "sink", tile, p.rate.get(item, 0.0),
+                                      owner=f"{b.key}@{b.slot.id}"))
+    return terms, sourced
+
+
+def _later_eras(z: Zones, n: int, kit, fp, seg: Segment) -> list[Segment]:
+    """What the eras after plan n's will add, up to the last one the floorplan holds: one Segment per era with every
+    block so far, the new ones in the slots kept for them (slot_map); then the copies of the busiest blocks, in spare
+    slots. For planning the bus once."""
+    from atlas.sim.blocks import place
+    mem, smap = _memory(), dict(z.__dict__.get("slot_map") or {})
+    blocks, used = list(seg.blocks), {b.slot.id for b in seg.blocks if b.ok}
+    out = []
+    for era in range(z.era_of(n) + 1, int(z.__dict__.get("planned_upto") or 0) + 1):
+        counts: dict[str, int] = {}
+        for spec in segment_specs(era, kit):
+            key = f"{spec.id}#{counts.get(spec.id, 0)}"
+            counts[spec.id] = counts.get(spec.id, 0) + 1
+            slot = z.slot_of(smap.get(key, ""))
+            if spec.kind == "labs" or any(b.key == key for b in blocks) or slot is None or slot.id in used:
+                continue
+            wd, errs = place(fp, spec, slot, _Designer(mem), kit)
+            if wd is not None and not errs:
+                blocks.append(SegBlock(key, spec, slot, wd, n=n + 1))
+                used.add(slot.id)
+        out.append(Segment(n, {}, kit, blocks=list(blocks)))
+    if GROWTH:
+        taken = used | set(smap.values()) | set(z.__dict__.get("claimed") or {})
+        spare = [s for s in sorted(z.slots, key=lambda s: s.order) if s.zone == "reserve" and s.corridor == "spine"
+                 and s.id not in taken]
+        specs = [b.spec for b in blocks]
+        for spec in growth_specs(specs, min(SPARE_SLOTS, len(spare))):
+            key = f"{spec.id}#{sum(1 for b in blocks if b.spec.id == spec.id)}"
+            for slot in spare:
+                wd, errs = place(fp, spec, slot, _Designer(mem), kit)
+                if wd is not None and not errs:
+                    blocks.append(SegBlock(key, spec, slot, wd, n=n + 1, growth=True))
+                    spare.remove(slot)
+                    break
+        for item in MALL_PLAN[:max(0, len(spare) - SPARE_SLOTS)]:
+            spec = extra_spec(item, MALL_PER_MIN, kit)
+            for slot in spare if spec is not None else ():
+                wd, errs = place(fp, spec, slot, _Designer(mem), kit)
+                if wd is not None and not errs:
+                    blocks.append(SegBlock(f"{spec.id}#0", spec, slot, wd, n=n + 1))
+                    spare.remove(slot)
+                    break
+        out.append(Segment(n, {}, kit, blocks=list(blocks)))
+    return out
+
+
+def _steady_segment(z: Zones, n: int, kit, fp, seg: Segment, terms, sourced, old_bus, growth, skip) -> Segment:
+    """Plan n's bus without moving what is laid (steady_bus): an opened plan's is the stored one; a new plan's is the
+    last bus with this plan's new ports on it; a new world's first bus has the ports of every era the floorplan holds
+    (fewer eras when that does not check out), so the later eras only add to it."""
+    from . import steady_bus
+    if n in z.opened and z.__dict__.get("steady_bus") is not None:
+        seg.bus = z.steady_bus
+        _take_taps(seg)
+        return seg
+    later: list[Segment] = []
+    if z.__dict__.get("steady_bus") is None and keep_all(z, n):
+        later = _later_eras(z, n, kit, fp, seg)
+    copies = {f"{b.key}@{b.slot.id}" for b in seg.blocks if b.growth}      # last: nothing may rely on one
+    stages, heads = [[t for t in terms if t.owner not in copies]], {t.item: t.tile for t in seg.head}
+    for s in later:
+        stages.append(_terminals(z, n, kit, fp, s, heads)[0])
+        heads.update({t.item: t.tile for t in s.head})
+    spares = [t for t in terms if t.owner in copies]
+    best = None
+    for k in range(len(later), -1, -1):
+        bus = steady_bus.grow(fp, stages[:k + 1] + [spares], kit, old_bus)
+        blocks = later[k - 1].blocks if k else seg.blocks
+        src = sourced | {b.product for b in blocks if b.ok} | {t.item for s in stages[:k + 1] for t in s if t.io == "src"}
+        seeds = dict(bus.seeds)
+        for t in [t for s in stages[:k + 1] for t in s if t.io == "src" and t.owner.split(":")[0] in
+                  ("head", "corridor")]:
+            seeds[t.tile] = {"left": t.item, "right": t.item}
+        errs = list(bus.problems) + _world_errors(blocks, bus, src, seeds, kit)
+        if best is None or not errs:
+            best = (bus, errs, later[:k])
+        if not errs:
+            break
+    seg.bus, errs, done = best
+    if copies and GROWTH_PRUNE:                  # a copy is kept only when it and its original both feed the bus
+        srcs = {t.owner for ln in seg.bus.lines.values() for t in ln.terms if t.io == "src"}
+        bad = {b.spec.id for b in seg.blocks if b.ok and b.growth and (
+            f"{b.key}@{b.slot.id}" not in srcs or any(f"{o.key}@{o.slot.id}" not in srcs for o in seg.blocks
+                                                      if o.ok and not o.growth and o.spec.id == b.spec.id))}
+        if bad:
+            return design_segment(z, n, kit, fp, growth=True, skip=frozenset(skip) | bad)
+    seg.problems += errs
+    if done:
+        own, ids = {b.key for b in seg.blocks}, {b.spec.id for b in seg.blocks}
+        seg.__dict__["future"] = more = [b for b in done[-1].blocks if b.key not in own]
+        if growth:                               # the planned copies of this plan's blocks, built when one falls short
+            seg.blocks += [SegBlock(b.key, b.spec, b.slot, b.wd, ports=list(b.ports), n=n, growth=True) for b in more
+                           if b.spec.id in ids and b.product not in GROWTH_SKIP]
+        seg.__dict__["future_oil"] = done[-1].__dict__.get("oil_terms") or []
+    _take_taps(seg)
+    return seg
+
+
+def _take_taps(seg: Segment) -> None:
+    """Each block's taps on the bus, for the items the bus has in this plan (the labs' later packs: not yet)."""
+    bus = seg.bus
+    has = {b.product for b in seg.blocks if b.ok and not b.growth} | {t.item for t in seg.head}
+    has |= {t.item for t in seg.__dict__.get("oil_terms") or ()}
+    for b in seg.blocks:
+        owner = f"{b.key}@{b.slot.id}"
+        b.taps = [{"item": t.item, "line": ln.key, "lat": ln.lat, "tile": t.tile,
+                   "splitter": bus.runs[t.run].tile(t.pos - 1, ln.lat) if ln.lat >= 0 else None}
+                  for ln in bus.lines.values() for t in ln.terms if t.owner == owner and t.io == "sink" and t.item in has]
+
+
+def _world_errors(blocks, bus, sourced: set, seeds: dict, kit) -> list[str]:
+    """The blocks and the bus as one world: no clashes, every lane one item, every input port gets exactly its item."""
+    from atlas.design.model import E
+    from atlas.sim.base import _reach, world_check
+    ents, ports = [], []
+    for b in blocks:
+        if not b.ok:
+            continue
+        for e in b.wd.entities():
+            xs, ys = [t[0] for t in e["tiles"]], [t[1] for t in e["tiles"]]
+            ents.append(E(e["name"], min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1, e["dir"],
+                          e["kind"], e["recipe"], _reach(e["name"])))
+        ports += [(f"{b.key}@{b.slot.id}", b.wd.tile((p.x, 0)), next(iter(p.items)))
+                  for p in b.wd.design.ports if p.io == "in" and next(iter(p.items)) in sourced]
+    return world_check(ents + bus.entities, ports, seeds, kit)
 
 
 def _oil_terms(z: Zones, n: int, kit, fp, need: dict, ports) -> list:
@@ -3558,7 +3754,9 @@ def replan_breaks(crew, z, old: int, seg) -> list[str]:
         except Exception as exc:  # noqa: BLE001
             return out + [f"the new bus could not be worked out ({type(exc).__name__})"]
         stale = [k for k in (site.params.get("placed") or []) if tuple(k) not in keys]
-        if stale:
+        # a steady bus keeps every line on its lane: a new tap only turns belts it crosses into undergrounds, in place
+        swaps = "tags" in getattr(seg.bus, "__dict__", {}) and len(stale) <= STEADY_SWAPS and             not any("pole" in str(k[0]) for k in stale)
+        if stale and not swaps:
             out.append(f"{len(stale)} laid bus piece(s) would come up for a re-route")
     return out
 
@@ -3575,7 +3773,7 @@ def add_extra(crew, z, item: str, per_min: float) -> SegBlock | None:
     no luck: free-form. Mall blocks come this way (mall.py; run 20261130-150303)."""
     if not ENABLED or not z.opened or item in z.planned_items():
         return None
-    if not z.general_slots():
+    if not z.general_slots() and f"extra-{item}#0" not in (z.__dict__.get("fixed") or {}):
         now0 = crew._minute() if hasattr(crew, "_minute") else 0.0
         if not grow_for_extra(crew, z, item, now0) or not z.general_slots():
             return None
@@ -4088,8 +4286,8 @@ def place_steps(w, steps, done: set | None = None, on_placed=None, make_way=None
         if done is not None and k in done:
             continue
         tiles = {tuple(t) for t in s.tiles}
-        if make_way is not None:
-            make_way(s)                          # an old segment's piece on these tiles comes up just now
+        # an old segment's piece on these tiles comes up just now (put back if this one is refused)
+        was = make_way(s) if make_way is not None else None
         try:
             if s.belt_type:                      # an underground: the API takes its belt type
                 w.clear(tiles)
@@ -4111,6 +4309,12 @@ def place_steps(w, steps, done: set | None = None, on_placed=None, make_way=None
             if not _already_there(w, s):
                 failed.append(f"{s.name} at ({s.x}, {s.y}): {str(exc)[:120]}")
                 gaps.append(_gap(s.name, s.x, s.y, s.direction, str(exc), recipe=s.recipe, type=s.belt_type))
+                for e in was or ():
+                    if e[0].endswith("transport-belt"):
+                        try:
+                            w.place(e[0], e[1], e[2], e[3], {(math.floor(e[1]), math.floor(e[2]))})
+                        except ab.BuildError:
+                            pass                 # the gap on record is repaired later
                 continue
             # the very piece stands already (a repair put it there, or an earlier lay): it counts as placed. Run
             # 20261201-132334: a bus lay found its own underground in the way, called it a hole, and the deciders,
@@ -4181,6 +4385,7 @@ def lay_bus(crew, n: int, items, extra=()) -> str:
             msg = "; ".join(switched) + "; "
         done = {tuple(k) for k in site.params.setdefault("placed", [])}
         reach = bus_reach_items(z, seg, list(z.active_blocks(n, extra)) + list(extra))
+        use = bus_use(crew, seg, list(z.active_blocks(n, extra)) + list(extra))
         short: set[str] = set()                  # networks laid only as far as the standing blocks need
         steps = []
         for nm in todo:
@@ -4190,7 +4395,11 @@ def lay_bus(crew, n: int, items, extra=()) -> str:
             for s in jobs[nm]:
                 if step_key(s) in done:
                     continue
-                if far is not None and _step_along(seg, s) > far:
+                if use is not None and item != "poles":
+                    if use.isdisjoint(tuple(t) for t in s.tiles):
+                        short.add(nm)
+                        continue
+                elif far is not None and _step_along(seg, s) > far:
                     short.add(nm)
                     continue
                 steps.append(s)
@@ -4241,6 +4450,15 @@ def lay_bus(crew, n: int, items, extra=()) -> str:
     if head:
         msg += f"; head ports for {', '.join(head)}"
     return msg or "bus already laid"
+
+
+def bus_use(crew, seg, blocks) -> set | None:
+    """The tiles of a steady bus these blocks need (steady_bus.needed); None for a bus planned the old way."""
+    if seg.bus is None or "tags" not in seg.bus.__dict__:
+        return None
+    from .steady_bus import needed
+    owners = {f"{b.key}@{b.slot.id}" for b in blocks} | {f"head:{t.item}" for t in seg.head}
+    return needed(seg.bus, owners | ({"corridor:oil"} if oil_built(crew) else set()))
 
 
 BUS_PARTIAL = True        # a floorplan with a build order lays its bus only as far as the standing blocks need
@@ -4902,7 +5120,10 @@ def adopt_bus(crew, n: int) -> str:
         (later if k in staleset else keep_ents).append(e if k not in staleset else list(e))
     site.entities = keep_ents
     site.params["segment"] = n
-    site.params["laid"] = []
+    if "tags" in getattr(getattr(z.segment(n), "bus", None), "__dict__", {}):      # a steady bus: what is laid serves on, and n adds to it
+        site.params["partial"] = list(site.params.get("laid") or [])
+    else:
+        site.params["laid"] = []
     site.params["placed"] = [list(k) for k in placed if k in keys and k not in wrong]
     site.params["stale_after"] = later
     site.params.pop("gaps", None)
@@ -4934,7 +5155,8 @@ def stale_make_way(crew, site):
         for t in _piece_tiles(e):
             at.setdefault(t, []).append(e)
 
-    def make_way(step) -> None:
+    def make_way(step) -> list:
+        up = []
         for t in {tuple(t) for t in (getattr(step, "tiles", None) or [])}:
             for e in at.pop(t, []):
                 if e not in later:
@@ -4942,8 +5164,10 @@ def stale_make_way(crew, site):
                 try:
                     if crew.w.pickup(e[0], e[1], e[2], e[3] if len(e) > 3 else "north"):
                         later.remove(e)
+                        up.append(e)
                 except Exception:  # noqa: BLE001 - it stays recorded; the place reports the tile as a gap
                     pass
+        return up
     return make_way
 
 

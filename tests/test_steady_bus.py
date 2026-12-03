@@ -1,0 +1,59 @@
+"""The steady bus (steady_bus.py): nothing that is laid ever moves. A new world's bus is planned once for every era its
+floorplan holds; the blocks then go up one at a time, and after each one the part of the bus laid so far feeds every
+block that stands, and the next part only adds to it.
+
+Before: each era change took up 30 to 45% of the laid bus on every fixture map, and the factories starved meanwhile
+(evals/LOG.md, 2026-12-03)."""
+
+import pytest
+
+from brain import build_order, steady_bus, zones
+from test_zones import FIXTURE, _map_paths
+from test_zones_era2 import _crew_for, _segment1_built
+from test_zones_walk import _build_all, _open_era, _recipes
+
+
+def _pieces(bus) -> set:
+    return {steady_bus._ekey(e) for e in bus.entities}
+
+
+def _works(z, blocks, kit, seg) -> list[str]:
+    """The blocks that stand and the part of the bus they need, as one world. A port counts once something that
+    stands makes its item (or the head or the oil block brings it)."""
+    bus = seg.bus
+    made = {b.product for b in blocks}
+    terms = [t for ln in bus.lines.values() for t in ln.terms if t.io == "src" and t.owner.split(":")[0] in
+             ("head", "corridor")]
+    owners = {f"{b.key}@{b.slot.id}" for b in blocks} | {t.owner for t in terms}
+    tiles = steady_bus.needed(bus, owners)
+    part = type("Part", (), {})()
+    part.entities = [e for e in bus.entities if e.kind != "pole" and not tiles.isdisjoint(e.tiles)]
+    seeds = {t.tile: {"left": t.item, "right": t.item} for t in terms}
+    # a line counts only when one of the blocks that feed it stands
+    fed = made | {t.item for t in terms}
+    return zones._world_errors(blocks, part, fed, seeds, kit), tiles
+
+
+@pytest.mark.parametrize("path", _map_paths(), ids=lambda p: p.stem)
+def test_the_bus_is_planned_once_and_every_step_of_building_works_and_only_adds(path):
+    w, z, base = _segment1_built(path)
+    crew = _crew_for(z, base, unlocked=set())
+    first = _pieces(z.segment(1).bus)
+    plan = []                                            # every block in the order it is planned
+    for era in range(1, zones.FINAL_ERA + 1):
+        if era > 1:
+            n = z.current + 1
+            crew.kn.unlocked = _recipes(era)
+            seg, why = _open_era(z, w, crew, n, era, [])
+            assert seg is not None, (era, why)
+            _build_all(z, crew, n)
+        seg = z.segment(z.current)
+        assert _pieces(seg.bus) == first, era            # not one piece moved, turned or added to the plan
+        plan += [b for b in sorted(seg.blocks, key=lambda b: b.spec.depth) if b.ok and not b.growth
+                 and b.key not in {p.key for p in plan}]
+    laid: set = set()
+    for k in range(1, len(plan) + 1):
+        errs, tiles = _works(z, plan[:k], seg.kit, seg)
+        assert not errs, (plan[k - 1].key, errs[:3])
+        assert laid <= tiles, (plan[k - 1].key, len(laid - tiles))
+        laid = tiles

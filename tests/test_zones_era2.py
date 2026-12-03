@@ -95,7 +95,8 @@ def test_segment_two_takes_over_keeping_what_stays_and_reworking_what_changed(pa
     assert f"{later} of its pieces come up as the new bus goes down" in note
     assert later == stale + wrong                           # every unplanned or wrong-way piece comes up ...
     assert all(tuple(k) in keys2 for k in bs.params["placed"])
-    assert zones.take_up_stale(crew, 2).startswith(f"{later} stale")   # ... as the lay needs their tiles, or after
+    note = zones.take_up_stale(crew, 2)                     # ... as the lay needs their tiles, or after
+    assert note.startswith(f"{later} stale") if later else not note      # (a steady bus: none)
     assert bs.params["stale_after"] == []
     notes = zones.rework_old(crew, 2)
     queued = sum(1 for n in notes if "rework queued" in n)

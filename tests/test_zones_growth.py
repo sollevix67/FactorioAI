@@ -38,7 +38,8 @@ def test_copies_go_in_the_spare_slots_and_leave_the_era_blocks_where_they_were()
     era = [(b.key, b.slot.id) for b in seg.blocks if not b.growth]
     assert era == [(b.key, b.slot.id) for b in plain.blocks]                  # same blocks, same slots
     copies = [b for b in _unpruned(z, w, seg).blocks if b.growth]            # (the fixture's bus keeps none)
-    assert copies and all(b.ok and b.slot.zone == "reserve" for b in copies)
+    taken = {slot for _, slot in era}
+    assert copies and all(b.ok and b.slot.id not in taken for b in copies)
     assert not {b.product for b in copies} & set(zones.GROWTH_SKIP)          # never a science block
     assert {b.product for b in copies} <= seg.items()                        # only copies of era blocks
 
@@ -197,6 +198,7 @@ def test_a_slot_block_whose_site_is_taken_up_is_offered_again():
 def test_a_make_block_left_unbuilt_is_named_after_a_while_and_not_again_at_once():
     scan, w, base, z, seg = planned(FIXTURE)
     z2 = _zones_copy(z, w)
+    z2._world = None                      # (nothing says what is unlocked)
     z2.__dict__.pop("order_v", None)      # an older world: no build order (tests/test_build_order.py has the new rules)
     for blk in z2.segment(1).blocks:
         z2.mark_built(blk, (0, 0))

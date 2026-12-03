@@ -237,8 +237,9 @@ def test_the_build_hook_lays_the_pack_lines_when_the_labs_site_goes_up():
     assert all(pt["fed"] for pt in site.params["ports"])
 
 
-def test_once_the_slot_labs_stand_nobody_asks_for_stations_and_the_refusal_names_the_idle_science():
-    from brain.modules import Base, ResearchStation, Site
+def test_once_the_slot_labs_stand_nobody_asks_for_stations_and_the_refusal_names_the_idle_science(monkeypatch):
+    from brain.modules import MODULES, Base, ResearchStation, Site
+    monkeypatch.setattr(MODULES["factory"], "zones", None, raising=False)      # (an earlier test's world)
     base = Base()
     assert ResearchStation.slot_labs_refusal(base) is None
     base.add(Site("labs", {"segment_block": "labs#0", "slot": "science-0", "count": 8, "bus_fed": True}, (0, 0)))

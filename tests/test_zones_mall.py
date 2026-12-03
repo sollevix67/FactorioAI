@@ -58,7 +58,7 @@ def test_an_extra_that_would_take_up_laid_bus_poles_is_refused():
     site.params["placed"] = [list(zones.step_key(s)) for job in z.segment(1).jobs().values() for s in job]
     site.params["placed"].append(["small-electric-pole", 99999.5, 99999.5])   # a pole no plan keeps
     crew._minute = lambda: 50.0
-    assert zones.add_extra(crew, z, "transport-belt", 6) is None
+    assert zones.add_extra(crew, z, "pipe", 6) is None
     assert z.current == 1 and 2 not in z.opened                          # the live plan as it was
     assert any("laid bus piece" in wn for wn in z.warnings)
 
@@ -92,7 +92,7 @@ def test_a_clashing_plan_grows_the_spine_and_puts_the_extra_in_the_new_slot(monk
         return ["built block x in reserve-9 would be rebuilt"] if len(calls) == 1 else real(c, zz, cur, seg, blk)
     monkeypatch.setattr(zones, "extra_conflicts", first_clashes)
     old = {s.id for s in z.slots}
-    blk = zones.add_extra(crew, z, "transport-belt", 5)
+    blk = zones.add_extra(crew, z, "pipe", 5)
     if not z.__dict__.get("extended"):
         pytest.skip("no land past this fixture's spine end")
     assert blk is not None and blk.slot.id not in old and len(calls) == 2

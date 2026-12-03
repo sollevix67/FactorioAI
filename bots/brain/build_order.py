@@ -206,6 +206,8 @@ def steps_of(z) -> list[dict]:
         return steps
     out = list(steps)
     for seg in segs:
+        if "tags" in getattr(seg.bus, "__dict__", {}):
+            continue                              # a steady bus: no block relies on a copy (steady_bus.py)
         blocks = [b for b in seg.blocks if b.ok]
         drawn = {i for b in blocks if not b.growth for i in (b.spec.bus_in or {})}
         for b in blocks:

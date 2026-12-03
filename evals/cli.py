@@ -354,7 +354,7 @@ def cmd_suite(args) -> None:
                 say(f"[w{w}] {it} failed to run: {exc!r}")
             time.sleep(5)
 
-    threads = [threading.Thread(target=worker, args=(w,)) for w in range(n)]
+    threads = [threading.Thread(target=worker, args=(args.first_worker + w,)) for w in range(n)]
     for t in threads:
         t.start()
         time.sleep(20)                  # stagger the game boots
@@ -594,6 +594,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--profile", default="rules", choices=["rules", "full"])
     p.add_argument("--label", default="")
     p.add_argument("--parallel", type=int)
+    p.add_argument("--first-worker", type=int, default=0, help="game slots from here on (another checkout's suite has the first)")
     p.add_argument("--detach", action="store_true")
     p.set_defaults(fn=cmd_suite)
     sub.add_parser("status").set_defaults(fn=cmd_status)

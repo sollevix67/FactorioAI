@@ -55,3 +55,12 @@ def test_stage_at_reads_the_running_stage():
     series = [(m, {RED: 8 * m, GREEN: 12 * m}) for m in range(0, 100)]
     stage, r = sc.stage_at(series, {}, 90)
     assert stage == "green" and r["red"] == 8.0 and r["green"] == 12.0
+
+
+def test_a_better_building_in_the_old_ones_place_is_no_teardown():
+    def end(goal, result):
+        return {"kind": "goal_end", "ok": True, "goal": goal, "result": result, "minute": 5}
+    swap = "replace {'site': 3, 'force': True, 'with': {'do': 'build', 'module': 'electric_mine', 'resource': 'iron-ore'}}"
+    assert sc.upgrade(end(swap, "built electric_mine as site 9; removed site 3 (burner_mine): 8 buildings back"))
+    assert not sc.upgrade(end(swap, "built electric_mine as site 9; removed site 3 (electric_mine): 8 buildings back"))
+    assert not sc.upgrade(end("remove {'site': 7, 'force': True}", "removed site 7 (burner_mine): 8 buildings back"))

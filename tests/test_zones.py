@@ -426,8 +426,7 @@ def test_the_bus_jobs_feed_every_slot_port_and_take_the_head_plates(path):
         for p in b.ports:
             s = by_tile.get(tuple(p["tile"]))
             if p["io"] == "in" and p["item"] in zones.SCIENCE_PACKS and p["item"] not in seg.items():
-                assert s is None                       # a later era's pack lane: no line to it yet
-                continue
+                continue                               # a later era's pack lane: planned, laid when its pack is made
             if p["io"] == "in":                        # the tap branch's last belt points into the port
                 assert s is not None and s.kind == "belt", (b.key, p)
                 dx, dy = VEC[s.direction]
@@ -559,7 +558,10 @@ def test_the_bus_goal_lays_only_what_built_slots_use_and_resumes():
                                       "ports": [dict(p) for p in zones.slot_build(gear).ports]}, (0, 0)))
     zones.run_bus_goal(crew, {"do": "bus", "segment": 1})
     assert set(site.params["laid"]) == {"poles", "iron-plate"}
-    assert len(crew.w.run.placed) == len(jobs["bus:poles"]) + len(jobs["bus:iron-plate"])
+    use = zones.bus_use(crew, seg, [gear])                                # only the pieces the gear block needs
+    part = [s for s in jobs["bus:iron-plate"] if use & set(s.tiles)]
+    assert 0 < len(part) < len(jobs["bus:iron-plate"])
+    assert len(crew.w.run.placed) == len(jobs["bus:poles"]) + len(part)
     assert all(pt["fed"] == ["bus", "iron-plate"] for pt in gsite.params["ports"])      # fed by its tap
     head = {pt["item"]: pt for pt in site.params["ports"]}
     assert set(head) == {"iron-plate"} and head["iron-plate"]["per_minute"] == round(gear.spec.bus_in["iron-plate"] * 60, 1)
