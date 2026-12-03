@@ -4866,6 +4866,14 @@ def adopt_bus(crew, n: int) -> str:
     if old is None or bus_site(crew, n) is not None:
         return ""
     site = bus_site(crew, old)
+    seen = {n}
+    while site is None and old is not None and old not in seen:
+        # the segment before took over too but never laid its bus: the newest bus that stands is adopted (eval
+        # green-d1de4b: segment 3 opened at minute 198 while segment 2's bus was never laid, and a fresh bus site
+        # for 3 went down on top of segment 1's live one)
+        seen.add(old)
+        old = (z.opened.get(old) or {}).get("from")
+        site = bus_site(crew, old) if old is not None else None
     if site is None:
         return ""
     steps = [st for job in z.segment(n).jobs().values() for st in job]

@@ -88,3 +88,17 @@ def test_the_labs_keep_their_old_design_until_the_new_eras_pack_is_made(monkeypa
     made.add("chemical-science-pack")
     zones.rework_old(crew, 2)
     assert removed == [labs.id] and z.opened[2]["rework"][0]["done"]
+
+
+def test_adoption_walks_back_to_the_newest_bus_that_stands():
+    """Eval green-d1de4b: segment 3 opened while segment 2's bus was never laid; adopt_bus found no bus for 2 and
+    a fresh site for 3 went down on top of segment 1's live bus."""
+    from brain.modules import Base, Site
+    st = NS(name="transport-belt", x=0.5, y=0.5, direction="north", belt_type=None, tiles=[(0, 0)])
+    z = NS(opened={1: {}, 2: {"from": 1}, 3: {"from": 2}}, segment=lambda n: NS(jobs=lambda: {"bus:x": [st]}))
+    base = Base()
+    one = base.add(Site("bus", {"segment": 1, "placed": [["transport-belt", 0.5, 0.5]]}, (0, 0),
+                        entities=[("transport-belt", 0.5, 0.5, "north")]))
+    crew = NS(zones=z, base=base, w=NS(doing=lambda *a: None, pickup=lambda *e: True))
+    note = zones.adopt_bus(crew, 3)
+    assert one.params["segment"] == 3 and "segment 1's bus is segment 3's" in note
