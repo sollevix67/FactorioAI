@@ -4983,9 +4983,11 @@ def rework_old(crew, n: int) -> list[str]:
                     "with": {"do": "build", "module": "factory", "item": blk.product,
                              "per_minute": round(float(blk.spec.per_s) * 60, 1)},
                     "reflex": f"zones: segment {n} reworks {blk.key} in {blk.slot.id}"}
-            if _propose(crew, goal):
+            # at the front: the new bus feeds the new design's ports, so the old block starves from the lay on (eval
+            # blue-3682a2: the circuit rework waited 130 game minutes behind other goals while green stood dead)
+            if _propose_front(crew, goal):
                 r["done"] = True
-                notes.append(f"{blk.key} rework queued for {blk.slot.id} (the old block stands until then)")
+                notes.append(f"{blk.key} rework queued first for {blk.slot.id} (the old block stands until then)")
             continue
         if site is not None and site.kind == "labs" and not r.get("dropped"):
             # the labs are reworked for the new era's pack lanes; until a new pack is made the old labs research

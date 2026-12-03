@@ -82,6 +82,7 @@ def test_the_labs_keep_their_old_design_until_the_new_eras_pack_is_made(monkeypa
     crew = NS(zones=z, base=base, makes=lambda p: p in made, urgent=[],
               remove=lambda sid, force=False: removed.append(sid) or "removed")
     monkeypatch.setattr(zones, "_propose", lambda crew, goal: crew.urgent.append(goal) or True)
+    monkeypatch.setattr(zones, "_propose_front", lambda crew, goal: crew.urgent.append(goal) or True)
     notes = zones.rework_old(crew, 2)
     assert removed == [] and "keeps its design" in notes[0] and not z.opened[2]["rework"][0].get("done")
     made.add("chemical-science-pack")
