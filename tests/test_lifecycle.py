@@ -460,6 +460,46 @@ def test_the_lab_round_never_empties_a_chest_a_science_belt_starts_at():
     assert fm._labs_starving() and fab.chests
 
 
+def test_a_station_others_draw_water_from_keeps_its_pump_and_pipe_when_it_comes_down():
+    """Eval boot 315719412: the replacing station tapped the old one's water, then the replace removed the old
+    station with its offshore pump: no power for the last 85 game minutes."""
+    crew, w, _ = _crew()
+    crew.log = lambda *a: None
+    old = crew.base.add(Site("steam_power", {"engines": 1}, (0, 0), entities=[
+        ("offshore-pump", 0.5, 5.5, "south"), ("pipe", 0.5, 4.5, "north"), ("boiler", 1.5, 2.5, "north"),
+        ("steam-engine", 1.5, -1.5, "north")]))
+    new = crew.base.add(Site("steam_power", {"engines": 1, "water_from": old.id}, (10, 0),
+                             entities=[("boiler", 11.5, 2.5, "north")]))
+    third = crew.base.add(Site("steam_power", {"engines": 1, "water_from": old.id}, (20, 0)))
+    todo = crew._keep_shared_water(old, list(old.entities))
+    assert [e[0] for e in todo] == ["boiler", "steam-engine"]           # the water parts stay standing
+    assert {e[0] for e in new.entities} >= {"offshore-pump", "pipe"} and new.params["water_from"] is None
+    from brain.modules import SteamPower
+    assert SteamPower.water_from(new) is None and SteamPower.water_from(third) == new.id
+    alone = crew.base.add(Site("steam_power", {"engines": 1}, (40, 0), entities=[("offshore-pump", 40.5, 5.5, "south")]))
+    assert crew._keep_shared_water(alone, list(alone.entities)) == alone.entities   # nobody taps it: all comes up
+
+
+def test_packs_the_last_lab_round_could_not_place_call_no_new_round():
+    """Eval green-d1de4b: labs full of red waited for green; the crew carried 157 red, and the 'labs starving'
+    alert sent it on 40 lab rounds in 4 game minutes, each ending 'still carrying 157 red'."""
+    crew, w, _ = _crew()
+    w.research = {"current": "solar-energy"}
+    crew.base.add(Site("labs", {"count": 2}, (30, 0), labs=[(30.5, 0.5)], health={"missing_science_packs": 2}))
+    crew.kn.techs = {"solar-energy": {"unit_ingredients": [{"name": "automation-science-pack"},
+                                                           {"name": "logistic-science-pack"}]}}
+    from brain.crew import Foreman
+    fm = Foreman(crew)
+    w.inventory = {"automation-science-pack": 157}
+    assert fm._labs_starving()                             # nothing known yet: worth a round
+    fm.lab_left = {"automation-science-pack": 157}         # the round ended still carrying all of it
+    assert not fm._labs_starving()
+    w.inventory = {"automation-science-pack": 157, "logistic-science-pack": 20}
+    assert fm._labs_starving()                             # green on hand: the labs can use that
+    w.inventory = {"automation-science-pack": 180}
+    assert fm._labs_starving()                             # more red since: worth another look
+
+
 # ------------------------------------------------------------------ a line lends only past its last furnace
 def _copper_row(crew):
     """Site 19 of run 20261125-214645: six furnaces below a line running east along y = 84, x -24..-9; each

@@ -60,3 +60,28 @@ def test_a_repair_stops_after_a_pass_that_places_nothing():
     assert done == 0 and len(tried) == gaps.PASS
     assert "15 not tried" in left[-1]
     assert sorted(g["tries"] for g in site.params["gaps"]) == [0] * 15 + [1] * 10
+
+
+def test_a_plain_bus_belt_facing_the_wrong_way_on_its_own_tile_is_taken_up_and_laid_right(monkeypatch):
+    """Eval red-d1de4b: red's copper tap stood west where the bus plans north; the game refuses a place on an
+    occupied tile ("rotate it instead"), and two repairs failed on it for 50 game minutes."""
+    base = Base()
+    site = base.add(Site("bus", {"segment": 1, "placed": [], "gaps": [_gap(-12.5, 144.5)]}, (0, 0)))
+    ground = {(-12.5, 144.5): {"name": "transport-belt", "x": -12.5, "y": 144.5, "direction": "west"}}
+    taken = []
+
+    def place(name, x, y, d, tiles):
+        if (x, y) in ground:
+            raise BuildError("cannot_place a belt is already there: rotate it instead")
+        ground[(x, y)] = {"name": name, "x": x, "y": y, "direction": d}
+
+    def pickup(name, x, y, d="north"):
+        taken.append((x, y, d))
+        return bool(ground.pop((x, y), None))
+    w = SimpleNamespace(pos=(0.0, 0.0), place=place, footprint=lambda *a: set(), pickup=pickup,
+                        observe=lambda r, x, y, **k: {"entities": [e for e in ground.values()]})
+    crew = _crew(base, w=w)
+    monkeypatch.setattr(gaps, "_drop_standing", lambda crew, site, todo: todo)
+    done, left = gaps.repair(crew, site)
+    assert done == 1 and taken == [(-12.5, 144.5, "west")]
+    assert ground[(-12.5, 144.5)]["direction"] == "north"

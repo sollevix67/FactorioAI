@@ -106,7 +106,9 @@ def test_connect_covers_dark_machines_before_it_says_already_powered():
         crew._connect(site)                                # was "already powered", 7 times
     crew._power_by_grid = False
     crew.check_power = lambda s: True
-    assert crew._connect(site) == "already powered"
+    site.health = {"no_power": 3, "working": 5}            # an older look's count (eval boot 315719412: ~500
+    assert crew._connect(site) == "already powered"        # connects in a row on a running mine)
+    assert site.health == {"working": 5}                   # the game says powered: the stale count goes
 
 
 # ------------------------------------------------------------------ problem 1: where a factory may stand

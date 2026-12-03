@@ -256,6 +256,16 @@ def check(crew, now: float | None = None) -> str:
     GRACE_MIN over the threshold (the deciders' turn first) and at most once per ASK_MIN per item. Never removes
     or replaces anything. Returns a note."""
     now = _now(crew) if now is None else now
+    # a mall block saves the crew a few hand-craft seconds an hour; while research waits on a short stage of the
+    # science chain it waits too, as the close-out's outposts do (upkeep.hold_outposts). Eval green-d1de4b: an
+    # underground-belt block for 89 game s of crafting an hour ran 61 game minutes while red and green stood dead
+    try:
+        from .upkeep import science_short
+        short = science_short(crew)
+    except Exception:  # noqa: BLE001 - stub crews: nothing known to be short
+        short = None
+    if short is not None:
+        return f"mall waits: science is short at {short[0]}"
     st = crew.__dict__.setdefault("mall_watch", {"seen": {}, "asked": {}})
     seen, asked = st.setdefault("seen", {}), st.setdefault("asked", {})
     hc = hand_crafted(crew, now)

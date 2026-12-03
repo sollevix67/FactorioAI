@@ -1698,6 +1698,9 @@ class Zones:
         computation on a snapshot; cached until the next reserve()."""
         if kit is None:
             kit = (self.opened.get(n) or {}).get("kit") or kit_for(world or self.__dict__.get("_world"))
+            # a kit stored before kit_for chose the cheapest belt tier (an older save) is cheapened too: eval
+            # blue-3682a2 kept segment 2's fast-belt kit, and 58 builds failed placing fast undergrounds
+            kit = cheap_belts(kit)
         growth = self.growth_on(n)
         key = (n, kit, growth)
         if key in self._seg:
@@ -4829,16 +4832,34 @@ def adopt_bus(crew, n: int) -> str:
     site = bus_site(crew, old)
     if site is None:
         return ""
-    keys = {step_key(st) for job in z.segment(n).jobs().values() for st in job}
+    steps = [st for job in z.segment(n).jobs().values() for st in job]
+    keys = {step_key(st) for st in steps}
+    # a piece on a tile n's bus reuses counts only if it faces the planned way (and is the planned underground
+    # end): eval red-d1de4b kept segment 1's belts on tiles segment 2 turned another way, so red's copper tap stood
+    # west instead of north, the lay skipped it as placed, and red and green never got copper again
+    want = {step_key(st): (st.direction, getattr(st, "belt_type", None)) for st in steps
+            if "belt" in st.name}
+    wrong = set()
+    for e in site.entities:
+        k = (e[0], round(e[1] * 2) / 2, round(e[2] * 2) / 2)
+        if k in want and len(e) > 3 and e[3] and e[3] != want[k][0]:
+            wrong.add(k)
     placed = [tuple(k) for k in site.params.get("placed") or []]
-    stale = [k for k in placed if k not in keys]
+    stale = [k for k in placed if k not in keys or k in wrong]
     w, up, failed = crew.w, 0, []
     staleset = set(stale)
-    keep_ents = []
+    # make before break: a stale piece comes up now only if one of n's pieces needs its tile; the rest (poles that
+    # power the standing blocks, lines that still feed them) stay until n's bus is laid (take_up_stale). Eval
+    # red-d1de4b took every stale piece up first: 12 game minutes with no power at red and green, 25 with no bus
+    need = {tuple(t) for st in steps for t in (getattr(st, "tiles", None) or [])}
+    keep_ents, later = [], []
     for e in list(site.entities):
         k = (e[0], round(e[1] * 2) / 2, round(e[2] * 2) / 2)
         if k not in staleset:
             keep_ents.append(e)
+            continue
+        if (math.floor(e[1]), math.floor(e[2])) not in need:
+            later.append(list(e))
             continue
         try:
             w.doing(f"taking up segment {old}'s bus piece {e[0]} at ({e[1]:.0f}, {e[2]:.0f}): segment {n} re-routes")
@@ -4852,11 +4873,36 @@ def adopt_bus(crew, n: int) -> str:
     site.entities = keep_ents
     site.params["segment"] = n
     site.params["laid"] = []
-    site.params["placed"] = [list(k) for k in placed if k in keys]
+    site.params["placed"] = [list(k) for k in placed if k in keys and k not in wrong]
+    site.params["stale_after"] = later
     site.params.pop("gaps", None)
     site.note = f"segment {n} bus along the spine (from segment {old}'s)"
-    return f"segment {old}'s bus is segment {n}'s now: {up} piece(s) no longer planned taken up" + (
+    return f"segment {old}'s bus is segment {n}'s now: {up} piece(s) in the way of its plan taken up" + (
+        f" ({len(wrong)} faced the wrong way)" if wrong else "") + (
+        f", {len(later)} more once it is laid" if later else "") + (
         f", {len(failed)} would not come up" if failed else "")
+
+
+def take_up_stale(crew, n: int) -> str:
+    """After segment n's bus is laid: the old segment's pieces it no longer plans come up (adopt_bus kept those not
+    in the way, so the standing blocks kept power and plates while the new bus went down)."""
+    site = bus_site(crew, n)
+    later = (site.params.get("stale_after") or []) if site is not None else []
+    if not later:
+        return ""
+    w, up, keep = crew.w, 0, []
+    for e in later:
+        try:
+            w.doing(f"taking up segment {n}'s stale bus piece {e[0]} at ({e[1]:.0f}, {e[2]:.0f})")
+            if w.pickup(e[0], e[1], e[2], e[3] if len(e) > 3 else "north"):
+                up += 1
+                continue
+        except Exception:  # noqa: BLE001 - a piece that will not come up stays recorded
+            pass
+        keep.append(tuple(e))
+    site.params["stale_after"] = []
+    site.entities.extend(keep)                    # what would not come up stays the bus site's own
+    return f"{up} stale bus piece(s) taken up after the new lay" + (f", {len(keep)} would not come up" if keep else "")
 
 
 def rework_old(crew, n: int) -> list[str]:
@@ -4870,6 +4916,21 @@ def rework_old(crew, n: int) -> list[str]:
             continue
         site = next((s for s in crew.base.sites if (s.params or {}).get("segment_block") == r["key"]
                      and (s.params or {}).get("slot") == r["slot"]), None)
+        blk = next((b for b in z.segment(n).blocks if b.slot.id == r["slot"] and b.ok and not b.growth), None)
+        if site is not None and blk is not None and not r.get("dropped") and blk.spec.kind != "labs" \
+                and site.kind in ("factory", "workshop"):
+            # a factory reworked in its slot: a replace that clears it first and puts it back as it was should the
+            # new design fail (Crew._clear_and_build), run as its own goal after the bus is laid. Eval
+            # blue-3682a2 took the only circuit block up inside the bus goal, the new design failed, and green
+            # science ran dry for the rest of the game
+            goal = {"do": "replace", "site": site.id, "clear_first": True, "override": True,
+                    "with": {"do": "build", "module": "factory", "item": blk.product,
+                             "per_minute": round(float(blk.spec.per_s) * 60, 1)},
+                    "reflex": f"zones: segment {n} reworks {blk.key} in {blk.slot.id}"}
+            if _propose(crew, goal):
+                r["done"] = True
+                notes.append(f"{blk.key} rework queued for {blk.slot.id} (the old block stands until then)")
+            continue
         if site is not None:
             try:
                 crew.remove(site.id, force=True)
@@ -4906,6 +4967,9 @@ def run_bus_goal(crew, goal: dict) -> str:
     seg = z.segment(n)
     pre = [x for x in [adopt_bus(crew, n)] + rework_old(crew, n) if x]
     msg = ("; ".join(pre) + "; " if pre else "") + lay_bus(crew, n, seg.inputs_of(z.active_blocks(n)))
+    after = take_up_stale(crew, n)
+    if after:
+        msg += f"; {after}"
     h = head_supply(crew, n)
     return msg + (f"; {h}" if h else "")
 

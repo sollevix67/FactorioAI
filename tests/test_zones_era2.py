@@ -87,15 +87,44 @@ def test_segment_two_takes_over_keeping_what_stays_and_reworking_what_changed(pa
             bs.entities.append((s.name, s.x, s.y, s.direction))
     keys2 = {zones.step_key(s) for job in seg2.jobs().values() for s in job}
     stale = sum(1 for k in bs.params["placed"] if tuple(k) not in keys2)
+    import re
     note = zones.adopt_bus(crew, 2)
     assert bs.params["segment"] == 2 and zones.bus_site(crew, 2) is bs
-    assert f"{stale} piece(s) no longer planned taken up" in note
+    now = int(re.search(r"(\d+) piece\(s\) in the way", note).group(1))
+    later = len(bs.params["stale_after"])
+    wrong = int((re.search(r"\((\d+) faced the wrong way\)", note) or [0, 0])[1])
+    assert now + later == stale + wrong                     # every unplanned or wrong-way piece comes up ...
     assert all(tuple(k) in keys2 for k in bs.params["placed"])
+    assert zones.take_up_stale(crew, 2).startswith(f"{later} stale")   # ... the ones not in the way after the lay
+    assert bs.params["stale_after"] == []
     notes = zones.rework_old(crew, 2)
-    assert len(crew.removed) == len([r for r in st["rework"]])
+    queued = sum(1 for n in notes if "rework queued" in n)
+    assert len(crew.removed) + queued == len(st["rework"])   # factories: a replace that can put them back
     assert all(r["done"] for r in st["rework"])
     if st["rework"]:
         assert any("queued for" in n for n in notes)
+
+
+def test_adopting_the_old_bus_takes_up_a_reused_tile_s_piece_that_faces_the_wrong_way():
+    """Eval red-d1de4b: segment 1's belt on a tile segment 2 turns another way was kept as placed, so red's copper
+    tap stood west instead of north and was never laid again."""
+    from types import SimpleNamespace as NS
+    z = NS(opened={2: {"from": 1}}, segment=lambda n: NS(jobs=lambda: {"bus:copper-plate": [
+        NS(name="transport-belt", x=4.5, y=5.5, direction="north", belt_type=None, tiles=[(4, 5)]),
+        NS(name="transport-belt", x=4.5, y=6.5, direction="north", belt_type=None, tiles=[(4, 6)])]}))
+    site = Site("bus", {"segment": 1, "placed": [["transport-belt", 4.5, 5.5], ["transport-belt", 4.5, 6.5],
+                                                ["small-electric-pole", 9.5, 9.5]]}, (0, 0),
+                entities=[("transport-belt", 4.5, 5.5, "west"), ("transport-belt", 4.5, 6.5, "north"),
+                          ("small-electric-pole", 9.5, 9.5, "north")])
+    up = []
+    crew = NS(zones=z, base=Base(), w=NS(doing=lambda *a: None, pickup=lambda *e: up.append(e) or True))
+    crew.base.add(site)
+    note = zones.adopt_bus(crew, 2)
+    assert up == [("transport-belt", 4.5, 5.5, "west")]                # in the way: up at once
+    assert ["transport-belt", 4.5, 5.5] not in site.params["placed"]   # so the lay puts the north one down
+    assert ["transport-belt", 4.5, 6.5] in site.params["placed"]       # right way: kept
+    assert site.params["stale_after"] == [["small-electric-pole", 9.5, 9.5, "north"]]   # the pole powers on
+    assert "1 faced the wrong way" in note
 
 
 def test_an_old_world_with_a_segment_one_floorplan_stays_in_segment_one():

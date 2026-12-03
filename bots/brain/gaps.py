@@ -470,7 +470,16 @@ def repair(crew, site) -> tuple[int, list[str]]:
                         raise BuildError(f"place {name} at ({x}, {y}): {r.get('code')} {r.get('message', '')}")
                     w.used.add(t)
                 else:
-                    w.place(name, x, y, d, w.footprint(name, x, y, d))
+                    try:
+                        w.place(name, x, y, d, w.footprint(name, x, y, d))
+                    except BuildError:
+                        # a plain belt the wrong way on the bus's own tile (an old segment's piece kept on adoption):
+                        # the game refuses the place ("rotate it instead"), so the wrong one comes up first.
+                        # Eval red-d1de4b: red's copper tap stood west instead of north, and two repairs failed on it
+                        if not (site.kind == "bus" and name.endswith("transport-belt")
+                                and _take_wrong(crew, site, name, x, y, d, None)):
+                            raise
+                        w.place(name, x, y, d, w.footprint(name, x, y, d))
                 site.entities.append((name, x, y, d))
                 if site.kind == "bus":           # the bus's record of what stands: a later lay skips it
                     k = [name, round(x * 2) / 2, round(y * 2) / 2]

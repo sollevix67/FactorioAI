@@ -143,6 +143,19 @@ def test_the_rule_floor_proposes_a_mall_block_once_after_the_deciders_had_their_
     assert mall.check(c, 100.0 + mall.GRACE_MIN + 5) == "" and not c.urgent    # once: rate-limited
 
 
+def test_no_mall_block_while_research_waits_on_a_short_science_stage(monkeypatch):
+    """Eval green-d1de4b: an underground-belt block (89 game s of hand-crafting an hour) ran 61 game minutes
+    while red and green science stood dead."""
+    from brain import upkeep
+    c = _hand_crew(100.0)
+    mall.check(c, 100.0)
+    c.hand_log = [[110.0, "transport-belt", 200, 50.0]]
+    monkeypatch.setattr(upkeep, "science_short", lambda crew: ("electronic-circuit", "copper-cable short"))
+    assert mall.check(c, 100.0 + mall.GRACE_MIN + 1).startswith("mall waits") and not c.urgent
+    monkeypatch.setattr(upkeep, "science_short", lambda crew: None)
+    assert mall.check(c, 100.0 + mall.GRACE_MIN + 1) and c.urgent
+
+
 def test_no_backstop_below_the_threshold_for_non_construction_items_or_with_a_mall_standing():
     c = _hand_crew(100.0, crafted=40)                                    # 40 belts, 10 s: fine by hand
     c.mall_watch = {"seen": {"transport-belt": 0.0}, "asked": {}}

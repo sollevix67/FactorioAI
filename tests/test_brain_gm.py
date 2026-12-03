@@ -153,6 +153,70 @@ def test_idle_labs_get_the_next_milestone_tech():
     assert sent[-1]["mode"] == "append"
 
 
+def test_labs_never_idle_when_the_rocket_road_has_nothing_the_packs_allow():
+    """Eval green-148b5e: every red+green tech on the way to the rocket done, blue not made yet: the research
+    emptied and both science factories backed up to a halt for 100+ game minutes."""
+    import json as _j
+    from arena import catalog
+    from brain.knowledge import Knowledge
+    kn = Knowledge(_j.loads(_j.dumps(catalog.get().data)))
+    road = set(kn.tech_path("rocket-silo"))
+    red_green = {"automation-science-pack", "logistic-science-pack"}
+    done = [t for t, d in kn.techs.items() if t in road and {i["name"] for i in d.get("unit_ingredients", [])} <= red_green]
+    kn.learn_research(done)
+    crew = Crew(StubWorld(kn), log=lambda *a: None)
+    crew.w.act = lambda a: {"ok": True, "data": {"current": a["technologies"][0]}}
+    crew.base.add(Site("labs", {"count": 2}, (0, 0)))
+    for p in red_green:
+        crew.base.add(Site("factory", {"item": p}, (5, 5), chests=[(5, 5, p)]))
+    pick = crew.auto_research()
+    assert pick is not None and pick not in road                # off the road, so the labs keep working
+    assert crew._filler_research == pick                        # and marked filler: the road takes over later
+
+
+def test_a_research_stall_names_the_starved_slot_factory_not_no_factory():
+    """Eval green-d1de4b: the floorplan's science factories put packs on the bus (no output chest), so the stall
+    said "no factory makes red, green" for 150 game min while both stood starved."""
+    crew = _crew()
+    crew.kn.techs = {"solar-energy": {"unit_ingredients": [{"name": "automation-science-pack"},
+                                                           {"name": "logistic-science-pack"}]}}
+    crew.w.research = {"current": "solar-energy", "progress": 0.9}
+    crew.w.now_tick = lambda: 0
+    assert crew.research_stall() is None
+    crew.w.now_tick = lambda: 6 * 3600
+    crew.base.add(Site("factory", {"item": "automation-science-pack"}, (0, 0), health={"working": 4}))
+    crew.base.add(Site("factory", {"item": "logistic-science-pack"}, (9, 0),
+                       health={"item_ingredient_shortage": 8, "waiting_for_source_items": 20, "working": 1}))
+    why = crew.research_stall()
+    assert "no factory makes" not in why and "logistic-science-pack) stands" in why
+
+
+def test_a_wait_begun_with_idle_labs_still_lets_game_time_pass():
+    crew = _crew()
+    crew.base.add(Site("labs", {"count": 2}, (0, 0)))
+    crew.w.research = {}
+    crew.w.milestones = {}
+    crew.w.minutes_left = 1000
+    crew.w.speed = 1
+    crew.checkpoint = lambda: None
+    ticks = iter(range(0, 100000, 600))
+    crew.w.now_tick = lambda: next(ticks)
+    crew.foreman.patrol = lambda force=False: None
+    crew.w.read_stats = lambda *a: None
+    import brain.crew as bc
+    real = bc.time.sleep
+    bc.time.sleep = lambda s: None
+    try:
+        assert crew.wait(15) == "waited 15 game seconds"
+        crew.w.research = {"current": "automation"}
+        def stats(*a):
+            crew.w.research = {}
+        crew.w.read_stats = stats
+        assert crew.wait(15) == "stopped waiting: the labs have nothing to research"
+    finally:
+        bc.time.sleep = real
+
+
 def test_blocker_points_past_burner_mines():
     crew = _crew()
     for _ in range(5):

@@ -41,6 +41,9 @@ SCIENCE = ("automation-science-pack", "logistic-science-pack", "military-science
            "production-science-pack", "utility-science-pack")
 POLE = "small-electric-pole"
 ELECTRIC_TECH = "advanced-material-processing-2"    # electric furnaces: researched first once blue science is made
+# research for labs that would otherwise idle (auto_research's last resort), the ones that help the base first
+FILLER_FIRST = ("mining-productivity-1", "steel-axe", "toolbelt", "inserter-capacity-bonus-1",
+                "inserter-capacity-bonus-2", "weapon-shooting-speed-1", "physical-projectile-damage-1")
 MEDIUM_POLE = "medium-electric-pole"
 POLES = (POLE, MEDIUM_POLE)
 LONG_LINE = 40               # tiles: a bridge this long uses medium poles once they can be made
@@ -592,7 +595,10 @@ class Crew:
         if old.kind.startswith("unfinished"):            # a half-built site (assess.unfinished_alerts): the same
             from .assess import unfinished_key           # build again from its parts (once), nothing to put back
             self.__dict__.setdefault("_unfinished_retried", set()).add(
-                unfinished_key(old.kind[len("unfinished "):], {k: v for k, v in new.items() if k not in ("do", "module")}))
+                unfinished_key(old.kind[len("unfinished "):], {k: v for k, v in new.items()
+                                                                if k not in ("do", "module", "no_grow")}))
+            # (no_grow is this call's own addition: the alert's key never has it, so with it the "rebuilt once"
+            # guard never matched and eval blue-3682a2 rebuilt half-built research stations 66 to 99 in a loop)
             try:
                 return f"{gone}; " + self.build(new)
             except BuildError as exc:
@@ -3421,6 +3427,10 @@ class Crew:
         Ends early when something happens worth replanning for: research done, a milestone, idle labs."""
         until = self.w.now_tick() + seconds * 60
         researched, milestones = len(self.kn.researched), len(self.w.milestones)
+        # idle labs end a wait only if they went idle during it: a wait that began with none (the idle goal, the
+        # anti-spin pause) returned at once, so no game time passed and goals spun (eval green-148b5e: 1,878
+        # instant "wait 15" between 4,768 lab rounds)
+        busy = bool((self.w.research or {}).get("current"))
         with self.w.step("wait"):
             while self.w.now_tick() < until and self.w.minutes_left > 0.2:
                 self.checkpoint()
@@ -3430,7 +3440,7 @@ class Crew:
                     return "stopped waiting: a technology finished"
                 if len(self.w.milestones) > milestones:
                     return "stopped waiting: a milestone was reached"
-                if self.base.of("labs") and not (self.w.research or {}).get("current"):
+                if busy and self.base.of("labs") and not (self.w.research or {}).get("current"):
                     return "stopped waiting: the labs have nothing to research"
                 time.sleep(max(0.5, 3 / self.w.speed))
         return f"waited {seconds:.0f} game seconds"
@@ -3496,6 +3506,15 @@ class Crew:
             # and the labs stood idle with red and green packs flowing)
             held = None
             pick = choose()
+        if pick is None:
+            # nothing on the way to the rocket either: any tech the packs we make allow, the ones that help the
+            # base first. Labs that stop make red and green back up to a halt (eval green-148b5e, minute 333 on:
+            # research empty, both science factories full_output for 100+ game min); research_road_check switches
+            # back the moment a roadmap tech can be researched
+            held = None
+            rest = [t for t in self.kn.techs if ready(t) and (self.kn.techs[t].get("unit_count") or 0) > 0]
+            pick = next((t for t in FILLER_FIRST if t in rest), None) or \
+                min(rest, key=lambda t: self.kn.techs[t].get("unit_count") or 1e9, default=None)
         if pick is None:
             return None
         r = self.w.act({"type": "research", "technologies": [pick], "mode": "append"})
@@ -3673,11 +3692,26 @@ class Crew:
         if mins < 5:
             return None
         packs = [i["name"] for i in self.kn.techs.get(cur, {}).get("unit_ingredients", [])]
-        made = {what for s in self.base.sites for *_, what in s.chests}
+        # a factory that makes a pack: an output chest of it, or a site for it (the floorplan's slot factories put
+        # their packs on the bus, with no chest: eval green-d1de4b said "no factory makes red, green" for 150 min
+        # while both factories stood, starved, and the fix it led to was hand-crafting)
+        fabs = {p: [s for s in self.base.sites if s.params.get("item") == p and s.kind in ("factory", "workshop")]
+                for p in packs}
+        made = {what for s in self.base.sites for *_, what in s.chests} | {p for p, f in fabs.items() if f}
         missing = [p for p in packs if p not in made and not self.kn.recipe_for(p, hand=True)]
         unmade = [p for p in packs if p not in made]
+        starved = []
+        for p in packs:
+            for s in fabs.get(p) or []:
+                h = s.health or {}
+                wait = sum(h.get(k, 0) for k in ("waiting_for_source_items", "item_ingredient_shortage",
+                                                 "no_power", "low_power"))
+                if wait and wait >= h.get("working", 0):
+                    starved.append(f"site {s.id} ({p}) stands: {wait} of {sum(h.values())} machines wait for "
+                                   "ingredients or power")
         why = (f"nothing makes {', '.join(missing)}" if missing else
                f"no factory makes {', '.join(unmade)} (packs are hand-crafted, slowly)" if unmade else
+               "; ".join(starved) + ": find what stopped its inputs" if starved else
                "the labs may have no power or no packs reaching them")
         return f"research {cur} has not moved for {mins:.0f} min at {prog:.0%}: {why}"
 
@@ -3713,6 +3747,7 @@ class Crew:
                 self._top_up_stalled(self.w.research or {})   # a handful left: crafted on this round
             self.foreman._labs(True)
             held = {k: v for k, v in self.w.inventory.items() if k.endswith("science-pack") and v}
+            self.foreman.lab_left = dict(held)   # what the labs would not take: no reason to come back for it
             return (f"lab round done: packs taken to the labs ({self.foreman.hand_packs - before} crafted by hand)"
                     + (f"; still carrying {held}" if held else ""))
         count = max(1, min(400, int(count)))
@@ -4364,6 +4399,11 @@ class Crew:
                     raise BuildError(f"site {site.id}: {left} machine(s) say no_power and no free tile for a pole "
                                      "reaches them (the layout leaves none): connecting again changes nothing; the "
                                      "site has to be rebuilt or removed")
+            # the game says it is powered: a no_power count from an older look is stale, and the no-power alert
+            # that sent this connect would send it again at once (eval boot 315719412: ~500 connects in a row on
+            # a running coal mine, each "already powered")
+            if site.health.get("no_power"):
+                site.health = {k: v for k, v in site.health.items() if k != "no_power"}
             return (f"plugged in {plugged} engine(s) with a pole each" if plugged else "already powered") + \
                 (self.short_note() if site.kind != "steam_power" else "")
         self.w.doing(f"routing power to site {site.id}")
@@ -4795,6 +4835,31 @@ class Crew:
                 except BuildError:
                     return
 
+    WATER_PARTS = ("offshore-pump", "pipe", "pipe-to-ground")
+
+    def _keep_shared_water(self, site: Site, todo: list) -> list:
+        """A power station other stations tapped for water (SteamPower.place_tap) keeps its offshore pump and water
+        pipe when it comes down: they pass to the first station that drew on them, which owns the line from then on.
+        Eval boot 315719412: a belt-fed station replaced a hand-fed one, tapped its water, then the replace took the
+        old station down pump and all, and the base had no power for the last 85 of 150 game minutes."""
+        if site.kind != "steam_power":
+            return todo
+        from .modules import SteamPower
+        tappers = [s for s in self.base.of("steam_power") if s is not site and SteamPower.water_from(s) == site.id]
+        if not tappers:
+            return todo
+        keep = [e for e in todo if e[0] in self.WATER_PARTS]
+        heir = tappers[0]
+        heir.entities.extend(keep)
+        heir.params["water_from"] = None
+        heir.note = f"water: the offshore pump and pipe of station {site.id}, kept when it came down"
+        for s in tappers[1:]:
+            s.params["water_from"] = heir.id
+            s.note = f"water from the line of site {heir.id} (no new pump)"
+        self.log(f"[crew] site {site.id} comes down but its pump and water pipe stay: site(s) "
+                 f"{[s.id for s in tappers]} draw their water through them (now site {heir.id}'s)")
+        return [e for e in todo if e[0] not in self.WATER_PARTS]
+
     def remove(self, site_id, force: bool = False, keep_poles: bool = True) -> str:
         """Pick a site's buildings back up (contents come too). Poles stay by default: other sites may draw power
         through them, and the power router reuses them for free."""
@@ -4818,6 +4883,7 @@ class Crew:
             MODULES["workshop"].forget(site)                  # its slots, pipes and pumpjacks are free again
         getattr(self, "retrofit_blocked", {}).pop(site.id, None)
         todo = [e for e in site.entities if not (keep_poles and e[0] in POLES)]
+        todo = self._keep_shared_water(site, todo)
         here, done, stashes = self.w.pos, 0, 0
         picked: Counter = Counter()                   # what came back into the inventory, by building
         while todo:
@@ -9515,7 +9581,11 @@ class Foreman:
         """Do labs report missing packs while the crew holds (or its chests hold) packs the research takes?"""
         base, w = self.crew.base, self.crew.w
         cur = (w.research or {}).get("current")
-        need = {i["name"] for i in (self.crew.kn.techs.get(cur, {}) or {}).get("unit_ingredients", [])} if cur else set()
+        if not cur:
+            # nothing being researched: no pack helps (the patrol queues the next tech). Eval green-148b5e: with the
+            # research empty, "the crew carries red" sent it on 4,768 lab rounds that moved nothing
+            return False
+        need = {i["name"] for i in (self.crew.kn.techs.get(cur, {}) or {}).get("unit_ingredients", [])}
         # the slot's labs: the bus feeds them their era's packs; a pack no line of theirs brings is the foreman's
         labs = [s for s in base.of("labs") if not s.params.get("bus_fed")
                 or need - {pt.get("item") for pt in s.params.get("ports", []) if pt.get("item")}]
@@ -9525,6 +9595,16 @@ class Foreman:
         if not labs or not (missing or self._research_stalled()):
             return False
         have = {k for k, v in w.inventory.items() if v > 0 and k.endswith("science-pack")}
+        # packs still carried, unchanged, after the last lab round are packs the labs would not take (full of
+        # them, waiting for another pack): not a reason for another round (eval green-d1de4b: 40 rounds in 4 min,
+        # each "still carrying 157 red" while the labs waited for green)
+        left = getattr(self, "lab_left", None) or {}
+        refused = {k for k, v in left.items() if w.inventory.get(k, 0) == v}
+        have -= refused
+        if need:
+            need -= refused
+            if not need:
+                return False
         if not missing:
             # stalled with no lab look to say why: only packs known to be there (on hand, or seen in the cells'
             # output chests by the courier) are worth the trip; a stall for power or a pack nobody makes is not

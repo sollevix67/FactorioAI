@@ -758,7 +758,8 @@ def depleted_alerts(crew) -> list[dict]:
 
 def unfinished_key(mod: str, params: dict) -> str:
     """What a half-built site was meant to be: its rebuild is tried once per such key."""
-    return mod + json.dumps({k: v for k, v in params.items() if k not in ("reflex",)}, sort_keys=True, default=str)
+    return mod + json.dumps({k: v for k, v in params.items() if k not in ("reflex", "no_grow")}, sort_keys=True,
+                            default=str)
 
 
 UNFINISHED_GRACE_MIN = 2.0      # game minutes a half-built site stands before it is taken up (its own goal may retry)
