@@ -4192,6 +4192,9 @@ def grow_check(crew, z, now: float) -> str:
                 flat = _flat_out(site)
                 if flat is None:
                     continue
+                st = ((getattr(crew.w, "stats", None) or {}).get("items") or {}).get(str(site.params.get("item"))) or {}
+                if str(site.params.get("item")).endswith("science-pack") and st and not st.get("used_per_min"):
+                    flat = False                          # no research takes these packs yet (stream 1204: purple)
                 if not flat:
                     watch.pop(b.key, None)
                     continue
