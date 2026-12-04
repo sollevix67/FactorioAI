@@ -68,3 +68,17 @@ def test_the_head_ports_stay_put_when_the_plan_is_read_again():
     assert len({tuple(e) for e in before.values()}) == len(before) >= 2
     z._seg = {}
     assert {p["item"]: p["end"] for p in z.segment(1).head_ports(spine)} == before
+
+def test_yellow_sciences_blocks_join_a_standing_bus():
+    """Eval purple-6: the era-4 plan failed on every look (labs fed five packs had no design; ports in front of the
+    transfers that stood on the bus), so the game had nowhere to go after purple."""
+    w, z, base = _segment1_built(FIXTURE)
+    crew = _crew_for(z, base, unlocked=set())
+    for era in range(2, 5):
+        n = z.current + 1
+        crew.kn.unlocked = _recipes(era)
+        seg, why = _open_era(z, w, crew, n, era, [])
+        assert seg is not None and not seg.problems, (era, why)
+        _build_all(z, crew, n)
+    assert "make-utility-science-pack#0" in {b.key for b in seg.blocks if b.ok}
+    assert "labs-e4#0" not in {b.key for b in seg.blocks}

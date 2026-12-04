@@ -2308,14 +2308,33 @@ class _Designer:
     """Atlas's design memory for place(), with labs fed more packs than the strip designer takes (five: yellow's
     era on) designed by design.silo's intake layout (atlas plan.blocks.design_spec), as Atlas's own sim does."""
 
-    def __init__(self, mem):
-        self.mem = mem
+    def __init__(self, mem, cols=None):
+        self.mem, self.cols = mem, cols              # cols: the only columns a port may stand in (clear_cols)
 
     def design(self, spec, kit, w=26, d=34, ports_ok=None):
+        if self.cols is not None and ports_ok is not None:
+            ports_ok = set(ports_ok) & self.cols(w, d)
         if getattr(spec, "kind", "") == "labs" and len(getattr(spec, "bus_in", {}) or {}) > 4:
             from atlas.plan.blocks import design_spec
             return design_spec(spec, kit, w, d, ports_ok)
         return self.mem.design(spec, kit, w, d, ports_ok)
+
+
+def clear_cols(fp, slot, bus, gap: int):
+    """For _Designer: the columns of this slot whose branch would cross a standing bus `gap` tiles or more from every
+    branch laid there. A new era's factories were drawn as if the bus were empty, and their belts ran into the
+    transfers standing on it (yellow science, eval purple-6: 25 clashes)."""
+    from atlas.design.model import Design, WorldDesign
+    from atlas.layout.bus import locate, runs_of
+    W, runs = fp.corridors["spine"].width, runs_of(fp.corridors["spine"])
+    busy = {(r.k, -1 if lat < W // 2 else 1, pos) for t, tag in bus.__dict__["tags"].items() if tag[0] == "branch"
+            for r in runs for pos, lat in [r.pos_lat(t)] if 0 <= lat < W and r.span()[0] <= pos <= r.span()[1]}
+
+    def cols(w, d):
+        probe = WorldDesign(Design("probe", w, d), slot.rect, slot.side)
+        at = {x: locate(runs, probe.tile((x, -1)), W) for x in range(w)}
+        return {x for x, g in at.items() if g and all((g[0], g[2], g[1] + j) not in busy for j in range(1 - gap, gap))}
+    return cols
 
 
 def design_segment(z: Zones, n: int, kit, fp, growth: bool = False, skip: frozenset = frozenset(),
@@ -2400,11 +2419,10 @@ def _design_segment(z: Zones, n: int, kit, fp, growth: bool = False, skip: froze
         if linear and not grow and old is not None and key in built_prev and old.spec.kind == "labs" == spec.kind \
                 and not set(spec.bus_in) <= set(old.spec.bus_in) and old.slot.id not in used:
             # past FINAL_ERA the labs take a pack they have no lane for (yellow: five packs): the built labs stand
-            # and keep researching what their packs allow; a second labs block with every pack goes into a free slot
+            # and the foreman carries the new pack to them (_labs). A second labs block with every pack has no design,
+            # and kept the whole yellow era shut (eval purple-6, minute 527 on)
             seg.blocks.append(SegBlock(key, old.spec, old.slot, old.wd, n=n))
             used.add(old.slot.id)
-            from dataclasses import replace as _replace
-            plan.append((_replace(spec, id=f"labs-e{z.era_of(n)}"), False))
             continue
         if linear and not grow and old is not None and key in built_prev and old.product == spec.product \
                 and old.spec.kind == spec.kind and old.slot.id not in used \
@@ -2461,8 +2479,9 @@ def _design_segment(z: Zones, n: int, kit, fp, growth: bool = False, skip: froze
                 free = [sl for sl in free if sl.id not in others and sl.id not in kept]
             tries = own[:1] + free
         best = None
-        for slot in tries:
-            wd, errs = place(fp, spec, slot, _Designer(mem), kit)
+        over = z.__dict__.get("steady_bus") if steady else None         # a standing bus: ports clear of its branches
+        for slot, gap in [(sl, g) for g in ((3, 2, 0) if over is not None else (0,)) for sl in tries]:
+            wd, errs = place(fp, spec, slot, _Designer(mem, clear_cols(fp, slot, over, gap) if gap else None), kit)
             if wd is not None and not errs:
                 best = SegBlock(key, spec, slot, wd, n=n, growth=grow)
                 break
