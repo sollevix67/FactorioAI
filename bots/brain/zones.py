@@ -2333,6 +2333,34 @@ def design_rate(des, product: str) -> float:
     return total
 
 
+def without_copies(z: Zones, bus, specs):
+    """The standing bus without the taps of planned copies nobody built (and this plan does not want): a new era's
+    lines and ports may have their room. On the stream's map all 38 lanes were spoken for, some of them by these."""
+    import copy
+    n, own = {}, set()
+    for s in specs:
+        own.add(f"{s.id}#{n.get(s.id, 0)}")
+        n[s.id] = n.get(s.id, 0) + 1
+    built = {k for st in z.opened.values() for k in (st.get("built") or {})}
+    drop = {f"{k}@{r['slot']}" for k, r in (z.__dict__.get("fixed") or {}).items()
+            if r.get("copy") and k not in own and k not in built}
+    bus = copy.copy(bus)
+    lines = {k: [t for t in ln.terms if t.owner not in drop] for k, ln in bus.lines.items()}
+    while True:                                        # a line nobody draws on goes, and so does its transfer
+        idle = {k for k, ts in lines.items() if not any(t.io in ("sink", "xfer-out") for t in ts)}
+        if not idle:
+            break
+        lines = {k: [t for t in ts if t.io != "xfer-out" or t.peer not in idle] for k, ts in lines.items()
+                 if k not in idle}
+    from dataclasses import replace
+    from .steady_bus import _tkey
+    bus.lines = {k: replace(bus.lines[k], terms=ts) for k, ts in lines.items()}
+    live = {k: {_tkey(t) if t.io != "xfer-out" else ("xfer", t.peer) for t in ts} for k, ts in lines.items()}
+    bus.__dict__["tags"] = {t: tag for t, tag in bus.__dict__["tags"].items()
+                            if tag[0] != "branch" or tag[2] in live.get(tag[1], ())}
+    return bus
+
+
 def clear_cols(fp, slot, bus, gap: int):
     """For _Designer: the columns of this slot whose branch would cross a standing bus `gap` tiles or more from every
     branch laid there. A new era's factories were drawn as if the bus were empty, and their belts ran into the
@@ -2402,6 +2430,9 @@ def _design_segment(z: Zones, n: int, kit, fp, growth: bool = False, skip: froze
     laid = prev.bus if prev is not None else None
     steady = STEADY and (z.opened.get(n) or {}).get("steady", n not in z.opened and (
         laid is None or "tags" in laid.__dict__))
+    old_bus = (z.__dict__.get("steady_bus") or laid) if steady else None
+    if old_bus is not None and not growth and n not in z.opened:
+        old_bus = without_copies(z, old_bus, specs)
     targets: dict[str, float] = {}
     prev_by_key = {b.key: b for b in (prev.blocks if prev is not None else []) if b.ok and not b.growth}
     prev_copies = {b.key: b for b in (prev.blocks if prev is not None else []) if b.ok and b.growth}
@@ -2496,7 +2527,7 @@ def _design_segment(z: Zones, n: int, kit, fp, growth: bool = False, skip: froze
                 free = [sl for sl in free if sl.id not in others and sl.id not in kept]
             tries = own[:1] + free
         best = None
-        over = z.__dict__.get("steady_bus") if steady else None         # a standing bus: ports clear of its branches
+        over = old_bus if z.__dict__.get("steady_bus") is not None else None     # ports clear of a standing bus's branches
         for slot, gap in [(sl, g) for g in ((3, 2, 0) if over is not None else (0,)) for sl in tries]:
             wd, errs = place(fp, spec, slot, _Designer(mem, clear_cols(fp, slot, over, gap) if gap else None), kit)
             if wd is not None and not errs:
@@ -2525,9 +2556,6 @@ def _design_segment(z: Zones, n: int, kit, fp, growth: bool = False, skip: froze
             used.add(b.slot.id)
     if targets:
         seg.__dict__["targets"] = targets
-    old_bus = None
-    if steady:
-        old_bus = z.__dict__.get("steady_bus") or (prev.bus if prev is not None else None)
     heads = {t.item: t.tile for ln in (old_bus.lines.values() if old_bus is not None else ()) for t in ln.terms
              if t.io == "src" and t.owner.startswith("head:")}
     terms, sourced = _terminals(z, n, kit, fp, seg, heads)
