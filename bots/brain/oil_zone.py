@@ -141,6 +141,19 @@ def _own(led, tiles, cid: str, kind: str = "corridor", role: str = "ours") -> No
             mine.add(t)
 
 
+def beside_steam(world, base) -> set:
+    """The tiles next to our power stations' pipes, boilers, engines and pumps."""
+    out: set = set()
+    for s in getattr(base, "sites", None) or []:
+        if s.kind != "steam_power":
+            continue
+        for name, x, y, d in s.entities:
+            if name in ("pipe", "pipe-to-ground", "boiler", "steam-engine", "offshore-pump"):
+                for tx, ty in world.footprint(name, x, y, d):
+                    out |= {(tx + 1, ty), (tx - 1, ty), (tx, ty + 1), (tx, ty - 1)}
+    return out
+
+
 def _floor(z, fp0, world, base, jacks: dict, joined: set):
     """A floorplan for the oil zone's design: the zones' corridors and slots on a copy of the ledger, ore (with its
     margin), our buildings, the head's trunk ends and the builders' rooms claimed, the crude field the oil corridor
@@ -170,6 +183,10 @@ def _floor(z, fp0, world, base, jacks: dict, joined: set):
     for name, tiles in sorted(ore.items()):
         _own(led, zones._dilate(tiles, FIELD_MARGIN), f"ore-{name}", "field", name)
     _own(led, ours, "ours")
+    # a pipe joins every fluid box it touches: the water line ran past a new steam engine, filled with steam and
+    # sulfur never ran (eval final-oil, 828074920)
+    if world is not None and base is not None:
+        _own(led, beside_steam(world, base), "steam")
     _own(led, z._head_keep() | z._rooms(), "kept")
     cor = corridors["oil"]
     p0 = cor.path[0][0] if cor.path else next(iter(cor.tiles))

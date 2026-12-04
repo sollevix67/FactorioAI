@@ -212,3 +212,28 @@ def test_steel_for_the_bus_comes_off_one_belt():
     crew = Crew.__new__(Crew)
     crew.base = Base()
     assert crew.line_rate({"rate": 45.0}, col) == 45.0
+
+
+def test_a_head_port_takes_what_a_near_mine_has_left_when_none_covers_it():
+    """Eval final-oil: 56 coal a minute wanted, 47 left at the nearest mine: no belt at all, so no plastic."""
+    from types import SimpleNamespace as NS
+    from brain.crew import Crew
+    import contextlib
+    from brain.world import BuildError
+    crew = object.__new__(Crew)
+    crew.w, crew.log, crew._link_fails = NS(step=lambda k: contextlib.nullcontext()), lambda *a: None, {}
+    crew._free_outputs = crew._belt_taps = lambda item, site, need: []
+    tried = []
+
+    def link(port, site, srcs, taps, ok):
+        tried.append(port["per_minute"])
+        if port["per_minute"] > ok:
+            raise BuildError("no route")
+        return {"from": "a tap", "belts": 9}, ""
+    port = {"item": "coal", "end": [0, 0], "per_minute": 56.2, "bus_head": True}
+    crew._budget = lambda item: {(60, 0): [43.0, 90.0], (50, 0): [99.0, 120.0], (900, 0): [0.0, 120.0]}
+    crew._link_port = lambda p, s, a, b: link(p, s, a, b, 30)
+    assert "20 of 56" in crew._part_feed(NS(id=17), port) and tried == [46.0, 20.0]
+    crew._link_port = lambda p, s, a, b: link(p, s, a, b, 0)
+    port["per_minute"] = 56.2
+    assert crew._part_feed(NS(id=17), port) is None and port["per_minute"] == 56.2

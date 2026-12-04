@@ -3069,6 +3069,22 @@ def _propose(crew, goal: dict) -> bool:
         return True
 
 
+def _first_feeds(crew) -> None:
+    """The first trunk into a head port that gets nothing goes before the build order's next block: that block
+    waits on it. Eval final-oil: the oil block stood 40 minutes without coal, each new block queued ahead of it."""
+    urgent = getattr(crew, "urgent", None)
+    if not urgent:
+        return
+    from .overseer import rules_end
+    empty = {(s.id, pt["item"]) for n in crew.zones.live() for s in [bus_site(crew, n)] if s is not None
+             for pt in s.params.get("ports", []) if pt.get("item") and not pt.get("fed")}
+    first = [g for g in urgent if g.get("do") == "trunk" and (g.get("site"), g.get("item")) in empty]
+    if first:
+        rest = [g for g in urgent if g not in first]
+        k = rules_end(rest)
+        urgent[:] = rest[:k] + first + rest[k:]
+
+
 ORDER_ASK_MIN = 15.0      # the build order's front step is proposed again at most this often (it went, or failed)
 
 
@@ -3131,6 +3147,7 @@ def order_check(crew, z, now: float) -> str:
     ok = [g for g in goals if g not in moved and _propose_front(crew, g)]
     if ok or moved:
         asked[f["key"]] = now
+        _first_feeds(crew)
         return f"zones: build order step {f['n']} ({f['key']}) " + ("moved up in the queue" if moved else "queued")
     return ""
 

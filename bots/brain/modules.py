@@ -480,7 +480,7 @@ class SteamPower(Module):
             while pole is None and refused < self.MAX_PUMP_TRIES:
                 layout = None
                 for engines in ([e, 1] if e == 2 else [1]):   # a smaller station when two engines fit nowhere
-                    layout = self.find_layout(w, water, toward, engines)
+                    layout = self.find_layout(w, water, toward, engines, base)
                     if layout:
                         break
                 if not layout:
@@ -568,9 +568,11 @@ class SteamPower(Module):
             dx, dy = -dy, dx                           # a quarter turn clockwise (y grows south)
         return dx, dy, cls.DIRS[(cls.DIRS.index(face) + r) % 4]
 
-    def find_layout(self, w: FreeWorld, water, toward, engines: int) -> dict | None:
-        """The best legal station near the water: every shore spot x four rotations, the first fit for each."""
+    def find_layout(self, w: FreeWorld, water, toward, engines: int, base: "Base | None" = None) -> dict | None:
+        """The best legal station near the water: every shore spot x four rotations, the first fit for each. It
+        keeps off the oil block's and workshops' pipes (an engine beside one fills it with steam)."""
         tpl = self.template(w, engines)
+        off = self.beside_oil(w, base) if base is not None else set()
         ranked = sorted(self.pump_spots(w, water), key=lambda q: (q[0], math.dist(q[1][0], toward)))[:40]
         tier = {sp: t for t, sp in ranked}
         found = []
@@ -580,7 +582,7 @@ class SteamPower(Module):
             if w.blocked(out) or out in w.water:
                 continue
             for r in range(4):
-                hit = self._first_fit(w, land, d, out, r, tpl, engines, toward)
+                hit = self._first_fit(w, land, d, out, r, tpl, engines, toward, avoid_extra=off, keep_off=off)
                 if hit:
                     hit["score"] += 1000 * tier[(land, d)]     # a tile the game said fits, then straight shore
                     found.append(hit)
@@ -836,6 +838,19 @@ class SteamPower(Module):
                 "pump_boilers_left": pump_left, "coal_feed": "belt" if belt else "hand",
                 "feed_boilers_left": feed_left, "engines_on_steam_left": steam_left,
                 "max_more_engines": steam_left + cls.ENGINES_PER_BOILER * min(pump_left, feed_left)}
+
+    @staticmethod
+    def beside_oil(w: FreeWorld, base: "Base") -> set[Tile]:
+        """The tiles of and next to every pipe, pump, refinery and chemical plant that is not a power station's."""
+        out: set[Tile] = set()
+        for s in base.sites:
+            if s.kind == "steam_power":
+                continue
+            for name, x, y, d in s.entities:
+                if name in ("pipe", "pipe-to-ground", "offshore-pump", "oil-refinery", "chemical-plant", "pumpjack"):
+                    for tx, ty in w.footprint(name, x, y, d):
+                        out |= {(tx, ty), (tx + 1, ty), (tx - 1, ty), (tx, ty + 1), (tx, ty - 1)}
+        return out
 
     @staticmethod
     def fluid_block(w: FreeWorld, base: "Base") -> set[Tile]:

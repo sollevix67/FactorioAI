@@ -379,6 +379,25 @@ steady-blue828b:
   save: m00522-auto-091418
   seed: 828074920
   stage: boot
+steady-coal828:
+  added: '2026-12-04'
+  era: zones
+  minute: 329.9
+  note: 'steady bus, 828074920: oil block, advanced circuits, engines and blue built;
+    plastic waits for coal at the bus head; the oil block''s water line is full of
+    steam (bug fixed since)'
+  rates:
+    blue: 0.0
+    green: 15.7
+    plastic: 0.0
+    purple: 0.0
+    red: 14.8
+    techs: 12
+    yellow: 0.0
+  run: 20261204-112150-152191
+  save: m00329-auto-121502
+  seed: 828074920
+  stage: plastics
 steady-e21d16:
   added: '2026-12-04'
   era: zones

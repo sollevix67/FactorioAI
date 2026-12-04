@@ -6632,6 +6632,10 @@ class Crew:
             it = port["item"]
             srcs = sorted(self._free_outputs(it, site, self._need(port)),
                           key=lambda q: self._manhattan(q[:2], port["end"]))
+            if port.get("bus_head") and (not srcs or self._manhattan(srcs[0][:2], port["end"]) > belts.LINK_REACH):
+                part = self._part_feed(site, port)
+                if part:
+                    return part
             if not srcs:
                 raise BuildError(f"no source of {it} with any to spare for site {site.id}: build one first")
             if self._manhattan(srcs[0][:2], port["end"]) <= belts.LINK_REACH:
@@ -6686,6 +6690,34 @@ class Crew:
         self._note_link_fail(fail_key, it, site, "trunk: " + "; ".join(errors)[:200])
         raise BuildError(f"no {it} trunk into site {site.id}: " + "; ".join(errors)[:300]
                          + ". A mine, smelter or factory of it next to the site avoids the long belt")
+
+    PART_FEED = 0.25                # share of a head port's full rate worth a first belt
+
+    def _part_feed(self, site: Site, port: dict) -> str | None:
+        """A head port no source near it covers in full gets what one near source has left, or None. The port is
+        sized to the era's peak (update_head sizes it again, and a second belt comes later). Eval final-oil: the oil
+        block's plants take 56 coal a minute at most, the near mines had up to 47 left each, and the only trunk tried
+        came from a mine 400 tiles off: no plastic at all, and blue takes 15."""
+        from . import belts
+        it, need, why = port["item"], self._need(port), ""
+        least = max(5.0, self.PART_FEED * need)
+        rates = {round(min(need, sup - load - 1.0), 1) for root, (load, sup) in self._budget(it).items()
+                 if sup - load - 1.0 >= least and self._manhattan(root, port["end"]) <= belts.LINK_REACH}
+        for rate in sorted(rates, reverse=True):        # the most first; a smaller share when those have no way
+            port["per_minute"] = rate
+            try:
+                with self.w.step("build"):
+                    rec, how = self._link_port(port, site, self._free_outputs(it, site, rate),
+                                               self._belt_taps(it, site, rate))
+            except BuildError as exc:
+                why = str(exc)
+                continue
+            self._link_fails.pop(tuple(port["end"]), None)
+            return (f"{it} into site {site.id}: {rate:.0f} of {need:.0f} a minute, from {rec['from']} "
+                    f"({rec['belts']} belts{how})")
+        port["per_minute"] = need
+        self.log(f"[crew] no part feed of {it} into site {site.id} ({sorted(rates, reverse=True)}): {why[:300]}")
+        return None
 
     def _trunk_starts(self, key: tuple, others: set) -> list[tuple]:
         """Where a long belt from source `key` starts: a line's tail runs on (no inserter), else an inserter beside

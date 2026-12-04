@@ -154,6 +154,21 @@ def test_a_front_step_stuck_in_the_close_out_goes_next():
     assert crew.urgent[0]["per_minute"] > 2
 
 
+def test_the_first_trunk_into_an_empty_head_port_goes_before_the_next_block():
+    """Eval final-oil: the oil block stood 40 minutes without coal, each new block queued ahead of its trunk."""
+    from brain import zones
+    from brain.modules import Base, Site
+    scan, w, z, seg = fresh_zones()
+    base = Base()
+    bus = base.add(Site("bus", {"segment": next(iter(z.live())), "ports": [{"item": "coal", "end": [0, 0]}, {
+        "item": "iron-plate", "end": [1, 0], "fed": [5, 5]}]}, (0.0, 0.0)))
+    crew = _crew(z, base)
+    crew.urgent[:] = [{"do": "link"}, {"do": "trunk", "site": bus.id, "item": "iron-plate"},
+                      {"do": "trunk", "site": bus.id, "item": "coal"}]
+    assert "queued" in zones.order_check(crew, z, 50.0)
+    assert [g["do"] for g in crew.urgent[:2]] == ["trunk", "build"] and crew.urgent[0]["item"] == "coal"
+
+
 def test_a_front_step_waiting_on_research_asks_for_that_research():
     from brain import build_order, zones
     from brain.modules import Base

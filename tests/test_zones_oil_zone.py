@@ -337,3 +337,27 @@ def test_an_oil_stub_the_spine_closes_in_is_no_plan():
     assert not zones.stub_open(plan(ring))
     assert zones.stub_open(plan(ring - rect(30, 48, 3, 4)))        # a way out as wide as the crude line
     assert not zones.stub_open(plan(ring - rect(30, 48, 3, 2)))
+
+
+def test_the_oil_pipes_keep_off_a_steam_engine(monkeypatch):
+    """Eval final-oil: the water line ran past a new steam engine and filled with steam."""
+    from brain import oil_zone
+    from brain.modules import Base, Site
+    scan, w, base, z, _ = _fresh()
+    z._fp, z._oil = None, {}
+    z.floorplan(w)
+    zone = oil_zone.design_oil(z, None, w, None, fresh=True)
+    pipes = {e.tile for e in zone.entities if e.kind == "pipe"}
+    blocks = {t for e in zone.all_entities() for t in e.tiles} - pipes
+    spot = next(((x, y + 3) for x, y in sorted(pipes) if not blocks & {(x + i, y + 3 + j) for i in (-1, 0, 1)
+                 for j in range(-2, 3)} and not pipes & {(x + i, y + 3 + j) for i in (-1, 0, 1) for j in range(-2, 3)}), None)
+    if spot is None:
+        pytest.skip("no pipe with room for an engine beside it")
+    monkeypatch.setattr(w.kn, "size", lambda name: (3, 5), raising=False)
+    b = Base()
+    s = b.add(Site("steam_power", {"engines": 1}, (spot[0] + 0.5, spot[1] + 0.5)))
+    s.entities = [("steam-engine", spot[0] + 0.5, spot[1] + 0.5, "north")]
+    near = oil_zone.beside_steam(w, b)
+    assert pipes & near
+    again = oil_zone.design_oil(z, None, w, b, fresh=True)
+    assert again is None or not {e.tile for e in again.all_entities() if e.kind in ("pipe", "ptg")} & near
