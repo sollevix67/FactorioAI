@@ -266,6 +266,13 @@ def check(crew, now: float | None = None) -> str:
         short = None
     if short is not None:
         return f"mall waits: science is short at {short[0]}"
+    try:                                          # ... and until the first era's blocks stand (red, the labs, green):
+        from . import build_order                 # eval steady-bus-3 laid 962 bus pieces for a belt block before green
+        front = build_order.front(crew.zones, crew)
+    except Exception:  # noqa: BLE001 - stub crews, no floorplan
+        front = None
+    if front is not None and front["era"] <= 1 and front["state"] == "next":
+        return f"mall waits: the build order's {front['key']} comes first"
     st = crew.__dict__.setdefault("mall_watch", {"seen": {}, "asked": {}})
     seen, asked = st.setdefault("seen", {}), st.setdefault("asked", {})
     hc = hand_crafted(crew, now)

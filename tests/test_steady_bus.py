@@ -57,3 +57,14 @@ def test_the_bus_is_planned_once_and_every_step_of_building_works_and_only_adds(
         assert not errs, (plan[k - 1].key, errs[:3])
         assert laid <= tiles, (plan[k - 1].key, len(laid - tiles))
         laid = tiles
+
+
+def test_the_head_ports_stay_put_when_the_plan_is_read_again():
+    """Eval steady-bus-3: after a reload both plates' head ports were one tile far down the spine, and the bus never
+    got a plate."""
+    w, z, base = _segment1_built(FIXTURE)
+    spine = z.corridors["spine"]
+    before = {p["item"]: p["end"] for p in z.segment(1).head_ports(spine)}
+    assert len({tuple(e) for e in before.values()}) == len(before) >= 2
+    z._seg = {}
+    assert {p["item"]: p["end"] for p in z.segment(1).head_ports(spine)} == before

@@ -53,6 +53,19 @@ def test_a_head_port_that_gets_what_the_era_takes_asks_for_nothing():
     assert not crew.urgent
 
 
+def test_no_new_field_for_blocks_that_do_not_stand_yet():
+    """Eval steady-bus-3, map 828074920: the plates backed up, and the bot built four more fields for blocks not
+    built yet while green science waited behind them."""
+    scan, w, z, seg = fresh_zones()
+    crew = bus_crew(z, Base())
+    site, pt = _head(crew, z, seg)
+    crew.urgent.clear()
+    z.head_asked = {}
+    pt["planned_per_minute"] = 3 * pt["per_minute"]
+    _fed_by(crew, pt, pt["per_minute"])
+    assert zones.head_supply(crew, 1, 200.0) == "" and not crew.urgent
+
+
 def test_spare_sources_that_cover_the_gap_get_a_trunk_but_no_new_field():
     scan, w, z, seg = fresh_zones()
     crew = bus_crew(z, Base())

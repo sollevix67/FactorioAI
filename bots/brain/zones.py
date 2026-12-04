@@ -2205,7 +2205,7 @@ def head_apron(spine) -> set:
 def _head_terminals(fp, items: list[str], rates: dict[str, float], at: dict | None = None) -> list:
     """Source terminals at the spine's head, left edge first, HEAD_GAP apart: where trunks bring plates in. An item in
     `at` keeps that tile (its line stands)."""
-    from atlas.layout.bus import TAIL, Terminal, runs_of
+    from atlas.layout.bus import TAIL, Terminal, locate, runs_of
     sp = fp.corridors["spine"]
     runs = runs_of(sp)
     r = runs[0]
@@ -2220,7 +2220,11 @@ def _head_terminals(fp, items: list[str], rates: dict[str, float], at: dict | No
     for item in items:
         tile = at.get(item) or (free.pop(0) if free else None)
         if tile is not None:                     # more than both edges hold: design_segment reports it
-            out.append(Terminal(item, "src", tile, rates.get(item, 0.0), owner=f"head:{item}"))
+            t = Terminal(item, "src", tile, rates.get(item, 0.0), owner=f"head:{item}")
+            # placed here, not only by the bus planner: a stored bus is not planned again (eval steady-bus-3: both
+            # plates' head ports at one tile far down the spine after a reload, and no plate ever reached the bus)
+            t.run, t.pos, t.side = locate(runs, tile, sp.width) or (t.run, t.pos, t.side)
+            out.append(t)
     return out
 
 
@@ -4831,7 +4835,7 @@ def head_chain(crew, pt) -> list[dict]:
 
 def head_supply(crew, n: int, now: float | None = None) -> str:
     """Plates into the head. Every head port, fed or not, is weighed by what its belt really brings (head_got)
-    against what the era takes (head_want). One short of HEAD_FULL gets:
+    against what the blocks that stand take; one short of HEAD_FULL gets, sized to what the era takes (head_want):
     - its own plates when the spare sources cannot cover the gap (head_plates_goal: a field whose column stands
       beside the head; once a HEAD_ASK_MIN), and
     - a trunk goal: an unfed port's first feed, a fed one's second belt joined from the side (crew.trunk ->
@@ -4852,7 +4856,9 @@ def head_supply(crew, n: int, now: float | None = None) -> str:
             got = head_got(crew, pt)
         except Exception:  # noqa: BLE001 - a crew without belts: as booked
             got = want if pt.get("fed") else 0.0
-        if pt.get("fed") and got >= HEAD_FULL * want:
+        # only blocks that stand eat plates: more comes as they go up. Eval steady-bus-3, map 828074920: four more
+        # fields (40 game minutes) for blocks not built yet, while the plates backed up and green science waited
+        if pt.get("fed") and got >= HEAD_FULL * float(pt.get("per_minute") or want):
             continue
         try:
             short = want - got - head_pending(crew, item)       # a head column on its way fills part of it

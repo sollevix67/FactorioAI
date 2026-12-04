@@ -189,3 +189,12 @@ def test_the_deciders_see_hand_crafting_and_the_mall():
     assert mall_view(c)["mall"] == rep["mall"]
     assert "mall block" in GOAL_HELP and "hand_crafted" in GOAL_HELP
     assert "hand_crafted" in OVERSEE_PROMPT.format(goals="", starve=0)
+
+
+def test_the_mall_waits_until_the_first_eras_blocks_stand(monkeypatch):
+    from types import SimpleNamespace
+
+    from brain import build_order, mall
+    row = {"key": "make-logistic-science-pack#0", "era": 1, "state": "next"}
+    monkeypatch.setattr(build_order, "front", lambda z, crew: row)
+    assert "comes first" in mall.check(SimpleNamespace(zones=None), 10.0)
