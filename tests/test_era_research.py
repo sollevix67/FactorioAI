@@ -164,3 +164,21 @@ def test_research_is_queued_while_builds_leave_the_foreman_no_rounds():
     assert rounds == [True]
     crew.research_road_check()                                                # once a minute
     assert len(rounds) == 1
+
+
+def test_a_tech_queued_ahead_gives_way_to_one_earlier_on_the_road(monkeypatch):
+    """Stream run 1204, minute 400: low-density-structure went before production-science-pack."""
+    import brain.era_research as er
+    monkeypatch.setattr(er, "furnaces_short", lambda crew: False)
+    crew, asked, logged = _crew(made=(RED, GREEN))
+    crew._minute = lambda: 100.0
+    crew.target_techs = ["chemical-science-pack"]
+    crew.kn.researched |= {"logistics-2", "steel-processing", "plastics", "sulfur-processing", "engine"}
+    crew.kn.researched -= {"advanced-circuit"}
+    crew.kn.techs["advanced-circuit"]["prerequisites"] = []
+    crew.w.research = {"current": "battery", "queue": ["battery", "modules"]}
+    crew._auto_picked = {"modules"}                                            # battery was ordered: it stays
+    assert crew.research_road_check() is None and not asked
+    crew._auto_picked, crew._road_checked = {"battery"}, -1e9
+    assert crew.research_road_check() == "advanced-circuit"
+    assert asked[-1]["technologies"] == ["advanced-circuit", "battery", "modules"]

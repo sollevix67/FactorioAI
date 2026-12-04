@@ -3585,6 +3585,7 @@ class Crew:
             pick = choose()
         if pick is None:
             return None
+        self._auto_queued().add(pick)
         r = self.w.act({"type": "research", "technologies": [pick], "mode": "append"})
         if r.get("ok"):
             self.w.research = r.get("data") or {"current": pick}
@@ -3630,7 +3631,7 @@ class Crew:
                 self.w.fresh_stats(120)
             f._keep_labs_busy(quiet=True)
         if not filler:
-            return self._research_past_dry_pack()
+            return self._research_past_dry_pack() or self._road_order()
         if (self.w.research or {}).get("current") != filler or filler in self.kn.researched:
             self._filler_research = None              # done, or something else took the labs
             return None
@@ -3646,6 +3647,29 @@ class Crew:
         self._filler_research = None
         self.log(f"[crew] research back on the roadmap: {road} now ({filler} was filler for idle labs; its progress "
                  "is kept)")
+        return road
+
+    def _auto_queued(self) -> set:
+        """The techs the bot queued by itself (the ones a decider ordered are never put back)."""
+        return self.__dict__.setdefault("_auto_picked", set((self.w.research or {}).get("queue") or ()))
+
+    def _road_order(self) -> str | None:
+        """A tech the bot queued ahead gives way to one earlier on the road that can be researched by now. Stream run
+        1204, minute 400: low-density-structure, queued while purple science waited for its last prerequisite, was to
+        hold the labs for 40 minutes before it."""
+        cur = (self.w.research or {}).get("current")
+        if not cur or cur not in self._auto_queued():
+            return None
+        road = self.auto_research(road_only=True)
+        if not road or road == cur:
+            return None
+        rest = [t for t in (self.w.research.get("queue") or ()) if t not in (road, cur)]
+        r = self.w.act({"type": "research", "mode": "replace", "technologies": [road, cur, *rest]})
+        if not r.get("ok"):
+            return None
+        self.w.research = r.get("data") or {"current": road}
+        self._auto_queued().add(road)
+        self.log(f"[crew] research {road} first: it is earlier on the road than {cur}")
         return road
 
     def _research_past_dry_pack(self) -> str | None:
