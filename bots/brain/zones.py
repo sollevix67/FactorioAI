@@ -3682,8 +3682,9 @@ def after_build(crew, site) -> str:
                             kit) if think is not None else z.segment(nxt, None, kit)
                 bad = [p for p in seg.problems] + [f"{b.key}: {b.problems[0] if b.problems else 'no design'}"
                                                    for b in seg.blocks if not b.ok and not b.growth]
-                if bad and any(b.growth for b in seg.blocks):
-                    # the planned copies must never keep an era shut: planned without them
+                if bad and nxt not in z.__dict__.get("no_growth", ()):
+                    # planned copies must never keep an era shut: planned without them, and without the bus room
+                    # held for those nobody built (without_copies)
                     z.__dict__.setdefault("no_growth", set()).add(nxt)
                     z._seg = {k: v for k, v in z._seg.items() if k[0] != nxt}
                     seg = think(f"laying out segment {nxt} without copies", z.segment, nxt, None, kit)                         if think is not None else z.segment(nxt, None, kit)

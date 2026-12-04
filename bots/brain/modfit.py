@@ -67,7 +67,11 @@ def _can_have(crew, item: str, need: int) -> bool:
     # blue factory was started (eval steady-bus-11, map 828074920)
     if not (items.get("chemical-science-pack") or {}).get("made"):
         return False
-    return float((items.get("advanced-circuit") or {}).get("made_per_min") or 0) > 0
+    if getattr(crew, "stored", None) is None or getattr(crew, "zones", None) is None or not crew.zones.live():
+        return float((items.get("advanced-circuit") or {}).get("made_per_min") or 0) > 0
+    # with a floorplan the circuits run on the bus, where no hand reaches them: stream 1204 asked for modules ten times,
+    # failed each time on "cannot hand-craft plastic-bar", and the strategist built a plastic workshop for it
+    return any(crew.w.inventory.get(i, 0) + crew.stored(i) >= n for i, n in ((item, 4), ("advanced-circuit", 20)))
 
 
 def alerts(crew) -> list[dict]:
