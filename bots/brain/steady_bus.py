@@ -57,6 +57,7 @@ class _Plan:
         self.users = users                             # {item: ports that will ever take it}
         self.runs, self.lines, self.taken, self.rng, self.gap = runs, lines, set(taken), rng, gap
         self.problems: list[str] = []
+        self.late = 0                                  # users a joining source may come in behind (_join)
 
     def _new(self, item, half, sign, terms) -> Line:
         n = 1 + max((ln.n for ln in self.lines if ln.item == item), default=-1)
@@ -99,6 +100,36 @@ class _Plan:
             elif not self._serve(item, h, group, mine):
                 self.problems.append(f"{item}: no clear spot to feed the {'left' if h < 0 else 'right'} half's users "
                                      f"({', '.join(t.owner for t in group)[:120]})")
+        for ln in list(mine):
+            for t in [t for t in ln.terms if t.io == "src" and not any(_ahead(ln, t, u) for u in _takes(ln))]:
+                self._join(item, ln, t, mine)
+
+    def _join(self, item, ln: Line, t: Terminal, mine) -> None:
+        """A source with no user past it on its own half's lines goes across into a line that has some, by a short line
+        of its own. Stream 1204: the second circuit factory stood past every user on its half, so its output went
+        nowhere, and blue science starved for circuits beside a full factory."""
+        spots = []
+        for o in mine:
+            for dirn, g in [(d, g) for d in (1, -1) for g in _walk(self.runs, t, d)] if o is not ln and _feeds(o) else ():
+                past = sum((g < _g(u)) if o.sign > 0 else (_g(u) < g) for u in _takes(o))
+                if past and any((_g(f) < g) if o.sign > 0 else (g < _g(f)) for f in _feeds(o)) and all(
+                        (g[0], g[1] + j) not in self.taken for j in range(-self.gap, self.gap + 1)):
+                    spots.append((-past, abs(along(self.runs, *g) - along(self.runs, *_g(t))), dirn, g, o))
+        if not spots:
+            return
+        spots.sort(key=lambda s: s[:2])
+        spots = [s for s in spots if s[0] <= spots[0][0] + self.late]      # where the most users are still to come
+        *_, dirn, at, o = self.rng.choice(spots[:40]) if self.rng else spots[0]
+        ln.terms.remove(t)
+        if not ln.terms:
+            self.lines.remove(ln)
+            mine.remove(ln)
+        new = self._new(item, t.side, dirn, [t])
+        mine.append(new)
+        new.terms.append(Terminal(item, "xfer-out", t.tile, owner=f"transfer:{item}", run=at[0], pos=at[1], side=0,
+                                  peer=o.key))
+        o.terms.append(Terminal(item, "xfer-in", t.tile, owner=f"transfer:{item}", run=at[0], pos=at[1], side=0))
+        self.taken.add(at)
 
     def _serve(self, item, h, group, mine) -> bool:
         """New lines for these users, each started by a transfer off a line that has a source."""
@@ -361,6 +392,7 @@ def grow(fp, stages: list[list[Terminal]], kit, old: Bus | None = None, tries: i
         rng = random.Random(attempt) if attempt else None
         kept = [replace(ln, terms=list(ln.terms)) for ln in old.lines.values()] if old else []
         plan = _Plan(runs, kept, busy, rng, (2, 1, 2, 1, 2, 1, 3, 4)[attempt % 8], users)
+        plan.late = attempt // 10
         for by in todo:
             for item, ts in by.items():
                 plan.add(item, ts)
@@ -398,7 +430,8 @@ def needed(bus: Bus, owners) -> set:
         grew = False
         for key, ln in bus.lines.items():
             if key not in live and any((t.io == "sink" and on(t)) or (t.io == "xfer-out" and t.peer in live)
-                                       for t in ln.terms):
+                                       for t in ln.terms) and any(
+                    t.io == "xfer-in" or (t.io == "src" and on(t)) for t in ln.terms):     # (a join waits for its source)
                 live.add(key)
                 grew = True
     out: set = set()
