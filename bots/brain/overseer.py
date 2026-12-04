@@ -256,8 +256,8 @@ def _sites(crew) -> list[dict]:
         names = Counter(e[0] for e in s.entities)
         out.append({
             "id": s.id, "kind": s.kind, "at": [round(s.centre[0]), round(s.centre[1])],
-            "params": {k: v for k, v in s.params.items() if k not in ("ports",) and not isinstance(v, (list, dict))
-                       or k in ("ports_fed", "ports_waiting")},
+            "params": {k: v for k, v in s.params.items() if k not in ("ports", "pumps_checked")
+                       and not isinstance(v, (list, dict)) or k in ("ports_fed", "ports_waiting")},
             "ports": [{"item": p.get("item") or p.get("pack"), "fed": p.get("fed") is not None or bool(p.get("pack")),
                        "fuel": bool(p.get("fuel"))} for p in s.params.get("ports", [])],
             "chests": [what for *_, what in s.chests][:12],
@@ -535,7 +535,9 @@ def full_report(crew, base_report: dict, results: list[dict], previous: list[dic
     cur = crew.current
     per_site, idle = machine_census(crew)
     rep = dict(base_report)
-    rep.pop("base", None)                              # replaced by the fuller "sites" below
+    # said again, and fuller, below: sites, inventory_full, ports.summary, assessor_notes
+    for k in ("base", "inventory", "unfed_ports", "supervisor"):
+        rep.pop(k, None)
     try:
         power = crew.power_status()
     except Exception as exc:  # noqa: BLE001 - a report bug never stops the overseer

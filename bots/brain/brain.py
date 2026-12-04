@@ -270,10 +270,17 @@ def report(crew: Crew, task: dict, last_results: list[dict]) -> dict:
     }
 
 
+# site params that are the crew's own books, not for a decider: "placed" is every tile of the bus already laid, a row
+# each (run 20261204-125903: 95k of the strategist's 134k tokens a call, two thirds of its bill)
+BOOKKEEPING = ("placed", "pumps_checked")
+
+
 def _brief_site(crew, s) -> dict:
     """A site for the report; a steam station with its room to grow where it stands (steam_grow.power_room): run
     20261130-150303 built a new 1-2 engine station each time power ran short, its pumps watering 2 boilers of 20."""
     out = s.brief()
+    for k in BOOKKEEPING:
+        out.pop(k, None)
     from .overseer import _makes
     out.update(_makes(crew, s))                  # factories and workshops: what they really made lately
     if s.kind == "steam_power":
@@ -304,13 +311,14 @@ def _since_milestone(w) -> float:
 
 
 def _failure_counts(results: list[dict]) -> dict[str, int]:
-    """How often each goal has failed over the whole run (the opening book degrades or drops such steps)."""
+    """Goals that failed 2+ times over the whole run, and how often (the opening book degrades or drops such steps).
+    One failure is not a loop (46 of 56 rows were that); recent_results has the latest with their reasons."""
     out: dict[str, int] = {}
     for r in results:
         if not r["ok"]:
             k = json.dumps(r["goal"], sort_keys=True)
             out[k] = out.get(k, 0) + 1
-    return out
+    return {k: n for k, n in out.items() if n >= 2}
 
 
 def _smaller(goal: dict) -> dict | None:

@@ -1634,7 +1634,7 @@ class Supervisor:
                 done = [{"goal": _short(r["goal"]), "ok": r["ok"], "result": str(r.get("result", ""))[:160]}
                         for r in results[-40:] if str(r["goal"].get("reflex", "")).startswith("overseer")]
                 rep = full_report(crew, base, results, self.overseer.history,
-                                  extra={"results_of_your_orders": done[-12:], "alerts_now": [
+                                  extra={"results_of_your_orders": done[-12:], "alerts": [
                                       {k: a.get(k) for k in ("level", "what", "fix")} for a in self.alerts],
                                       "assessor_notes": self.notes[-6:]})
             except Exception as exc:  # noqa: BLE001 - a report bug: skip this look

@@ -32,6 +32,24 @@ def test_it_sees_every_machine_by_state_and_how_much_of_each_type_stands_still()
     assert rep["previous_overseer"] == [{"assessment": "earlier"}] and "power" in rep and "queues" in rep
 
 
+def test_reports_leave_out_the_crews_own_books_and_say_nothing_twice():
+    """Run 20261204-125903: the bus's list of laid tiles was 95k of the strategist's 134k tokens a call."""
+    from brain.brain import _brief_site, _failure_counts
+    crew = _crew()
+    crew.w.steps, crew.w.activity = [], "walking"
+    mine = _mine(crew, "iron-ore", "iron-plate")
+    mine.params.update(placed=[["transport-belt", x, 0.5] for x in range(5000)], pumps_checked=True)
+    row = _brief_site(crew, mine)
+    assert len(str(row)) < 1000 and row["id"] == mine.id and "pumps_checked" not in row
+    assert len(mine.params["placed"]) == 5000                       # the crew keeps its book
+    goal = {"do": "link"}
+    assert _failure_counts([{"goal": goal, "ok": False}]) == {}      # one failure is no loop
+    assert _failure_counts([{"goal": goal, "ok": False}] * 2) == {'{"do": "link"}': 2}
+    rep = full_report(crew, {"inventory": {"coal": 1}, "unfed_ports": [], "supervisor": []}, [], [])
+    assert not {"inventory", "unfed_ports", "supervisor"} & set(rep) and "inventory_full" in rep
+    assert "pumps_checked" not in rep["sites"][0]["params"]
+
+
 def test_its_orders_go_first_and_it_can_stop_drop_forbid_and_replan():
     crew = _crew()
     crew.urgent = [{"do": "feed", "site": 3, "item": "coal", "count": 10, "reflex": "rules: x"}]
