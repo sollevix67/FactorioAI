@@ -158,9 +158,11 @@ def _floor(z, fp0, world, base, jacks: dict, joined: set):
         lift |= rect(wt[0] - 1, wt[1] - 1, 3, 3)
     ours -= lift
     corridors = dict(fp0.corridors)
+    # the lane kept free beside a belt is no building: it closed the corridor's coal terminal (eval steady-bus-19)
+    built = ours - (set(getattr(world, "lanes", None) or ()) - set(getattr(world, "used", None) or ()))
     for cid, c in list(corridors.items()):           # an organic belt across the oil corridor stays where it is
-        if c.kind == "oil" and c.tiles & ours:
-            corridors[cid] = replace(c, tiles=set(c.tiles) - ours)
+        if c.kind == "oil" and c.tiles & built:
+            corridors[cid] = replace(c, tiles=set(c.tiles) - built)
     ore: dict[str, set] = {}
     for t, name in scan.ore.items():
         if name != CRUDE:

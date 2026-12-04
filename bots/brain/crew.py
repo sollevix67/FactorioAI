@@ -233,11 +233,7 @@ class Crew:
                         self._rebuild_slot_blocks(z, list(dict.fromkeys(list(freed) + list(late))))
                 except Exception as exc:  # noqa: BLE001 - the floorplan never fails a goal
                     self.log(f"[zones] built check skipped: {type(exc).__name__}: {str(exc)[:100]}")
-        try:                                            # filler research gives way to the roadmap (once a minute)
-            self.research_road_check()
-        except Exception as exc:  # noqa: BLE001 - research never fails a goal
-            self.__dict__["_filler_research"] = None
-            self.log(f"[crew] research road check skipped: {type(exc).__name__}: {str(exc)[:100]}")
+        self.research_now()                             # filler research gives way to the roadmap (once a minute)
         if getattr(self, "_in_lane", False):            # an upkeep job inside a goal: no pause, no lane in a lane
             return
         if not getattr(self, "current", None):          # between goals (or a bare crew in a test): no pause
@@ -3571,6 +3567,14 @@ class Crew:
 
     ROAD_CHECK_MIN = 1.0
 
+    def research_now(self) -> None:
+        """Between goals (and at every checkpoint): the labs' queue is topped up and kept on the right tech."""
+        try:
+            self.research_road_check()
+        except Exception as exc:  # noqa: BLE001 - research never fails a goal
+            self.__dict__["_filler_research"] = None
+            self.log(f"[crew] research road check skipped: {type(exc).__name__}: {str(exc)[:100]}")
+
     def research_road_check(self) -> str | None:
         """The labs run a filler tech (auto_research picked it only so they would not idle) while a roadmap tech has
         become researchable: research switches to the roadmap now (the game keeps the filler's progress). Research
@@ -3581,6 +3585,14 @@ class Crew:
         if now - self.__dict__.get("_road_checked", -1e9) < self.ROAD_CHECK_MIN:
             return None
         self._road_checked = now
+        # the foreman queues research on his rounds, and back-to-back builds leave him none: 8 labs stood idle for 50
+        # minutes over full red and green factories (eval steady-bus-17, 315719412)
+        f = getattr(self, "foreman", None)
+        gap = 2 * LEAN_GAP_S / max(1.0, getattr(self.w, "speed", 1.0))
+        if f and time.monotonic() - f.last > gap and len((self.w.research or {}).get("queue") or ()) < 3:
+            if hasattr(self.w, "fresh_stats"):
+                self.w.fresh_stats(120)
+            f._keep_labs_busy(quiet=True)
         if not filler:
             return self._research_past_dry_pack()
         if (self.w.research or {}).get("current") != filler or filler in self.kn.researched:

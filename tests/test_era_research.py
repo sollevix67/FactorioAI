@@ -150,3 +150,15 @@ def test_labs_do_not_stand_on_a_tech_whose_pack_does_not_come(monkeypatch):
     pick = crew.research_road_check()
     assert pick and BLUE not in {i["name"] for i in crew.kn.techs[pick]["unit_ingredients"]}
     assert asked[-1]["technologies"] == [pick, "production-science-pack"]
+
+
+def test_research_is_queued_while_builds_leave_the_foreman_no_rounds():
+    crew, asked, logged = _crew(made=(RED, GREEN))
+    crew._minute = lambda: 100.0
+    rounds = []
+    crew.foreman = SimpleNamespace(last=-1e9, _keep_labs_busy=lambda quiet=False: rounds.append(quiet))
+    crew.w.research = {"progress": 0, "queue": {}}
+    crew.research_road_check()
+    assert rounds == [True]
+    crew.research_road_check()                                                # once a minute
+    assert len(rounds) == 1

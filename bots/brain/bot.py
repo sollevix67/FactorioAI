@@ -413,6 +413,7 @@ def play(run: Run, client: ArenaClient, task: dict, strategist=None, log=print, 
             # plan; but the plan never waits more than upkeep.PLAN_STARVE_MIN behind the other two (aging)
             crew.plan_queue = goals
             zones.order_now(crew)
+            crew.research_now()
             goal, source, waited = upkeep.next_goal(crew, goals, world.now_tick())
             urgent, aged = source == "urgent", source == "aged"
             if aged:
