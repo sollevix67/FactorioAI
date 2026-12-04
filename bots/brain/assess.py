@@ -395,7 +395,9 @@ def oil_alerts(crew) -> list[dict]:
     oil, light oil and petroleum backs up. Solid fuel takes any of them (and rocket fuel needs it anyway)."""
     ents = getattr(getattr(crew, "w", None), "entities", {}) or {}
     stuck = [e for e in ents.values() if isinstance(e, dict) and e.get("name") == "oil-refinery"
-             and "full_output" in str(e.get("status") or "")]
+             and "full_output" in str(e.get("status") or "")
+             # basic processing makes petroleum alone: full only means nothing needs more of it
+             and e.get("recipe") != "basic-oil-processing"]
     if not stuck:
         return []
     makes = getattr(crew, "ready_items", lambda: set())()

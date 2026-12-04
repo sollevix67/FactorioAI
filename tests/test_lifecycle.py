@@ -306,6 +306,9 @@ def test_a_refinery_with_a_full_output_raises_the_oil_balance_alert():
     assert a["key"] == "oil-balance" and a["fix"]["item"] == "solid-fuel"
     w.entities = {(1, 1): {"name": "oil-refinery", "status": "working"}}
     assert oil_alerts(crew) == []
+    # petroleum only: enough of it is nothing to fix
+    w.entities = {(1, 1): {"name": "oil-refinery", "status": "full_output", "recipe": "basic-oil-processing"}}
+    assert oil_alerts(crew) == []
 
 
 # ------------------------------------------------------------------ oil: a refused pipe, and repairing it

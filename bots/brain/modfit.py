@@ -63,6 +63,10 @@ def _can_have(crew, item: str, need: int) -> bool:
     if crew.w.inventory.get(item, 0) >= min(need, 4):
         return True
     items = (getattr(crew.w, "stats", None) or {}).get("items") or {}
+    # advanced circuits go into blue science first: 10 modules took the crew 13 minutes and 50 circuits before the
+    # blue factory was started (eval steady-bus-11, map 828074920)
+    if not (items.get("chemical-science-pack") or {}).get("made"):
+        return False
     return float((items.get("advanced-circuit") or {}).get("made_per_min") or 0) > 0
 
 

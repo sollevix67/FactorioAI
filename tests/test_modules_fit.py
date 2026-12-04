@@ -57,6 +57,8 @@ def test_no_alert_before_modules_can_be_had_and_a_half_filled_site_is_finished_l
     crew, w, silo, blue, gears, inserted = _setup(inventory=0)
     assert modfit.alerts(crew) == []                                           # none on hand, no advanced circuits
     w.stats = {"items": {"advanced-circuit": {"made_per_min": 3.0}}}
+    assert modfit.alerts(crew) == []                                           # blue science needs them first
+    w.stats["items"]["chemical-science-pack"] = {"made": 5}
     assert modfit.alerts(crew)[0]["key"] == f"modules-{silo.id}"
     with pytest.raises(BuildError, match="no productivity-module to fit"):
         crew.make_for = lambda kit: (_ for _ in ()).throw(BuildError("no advanced circuits on hand"))
