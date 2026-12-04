@@ -215,3 +215,16 @@ def test_the_mall_waits_until_the_first_eras_blocks_stand(monkeypatch):
     row = {"key": "make-logistic-science-pack#0", "era": 1, "state": "next"}
     monkeypatch.setattr(build_order, "front", lambda z, crew: row)
     assert "comes first" in mall.check(SimpleNamespace(zones=None), 10.0)
+
+
+def test_bus_made_parts_are_not_within_reach():
+    """Stream 1204: with the plastic on the bus, every copper field asked for electric furnaces and failed."""
+    c = _crew(_kn(), {})
+    c.kn.learn_research(list(c.kn.techs))
+    c.w.inventory = {"steel-plate": 500, "copper-plate": 500, "iron-plate": 500, "stone-brick": 500}
+    c.cell_items = lambda: {"plastic-bar"}
+    assert c.can_obtain("electric-furnace", 8)                    # no floorplan: from the workshop's chests
+    c.zones = SimpleNamespace(live=lambda: True)
+    assert not c.can_obtain("electric-furnace", 8) and c.can_obtain("stone-furnace", 8)
+    c.storage_held = {(0, 0): {"advanced-circuit": 40}}
+    assert c.can_obtain("electric-furnace", 8)

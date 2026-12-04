@@ -8343,6 +8343,16 @@ class Crew:
         if have >= n:
             return True
         try:
+            z = getattr(self, "zones", None)
+            if z is not None and z.live():
+                # what only machines make (plastic) runs on the bus, where no hand reaches it: what lies in storage
+                # counts, and no more (stream 1204: every copper field asked for electric furnaces, then failed on
+                # "cannot hand-craft plastic-bar")
+                stock = dict(self.w.inventory)
+                for held in self.storage_held.values():
+                    for k, v in held.items():
+                        stock[k] = stock.get(k, 0) + v
+                return not self.kn.kit_plan({item: n}, stock).blocked
             return not self.kn.kit_plan({item: n - have}, self.w.inventory, supplied=self.ready_items()).blocked
         except Exception:  # noqa: BLE001 - cannot tell: say no rather than fail a build on it
             return False
