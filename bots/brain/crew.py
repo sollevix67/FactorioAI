@@ -5642,6 +5642,8 @@ class Crew:
             return float(ln.get("rate") or 0.0) if ore is None else ore
         cap = self.DRILL_PER_MIN if site.kind == "electric_mine" else 1e9
         rate = round(sum(min(cap, self.LINE_FURNACE[f]) for f in furnaces), 2)
+        if site.kind == "smelter_column" and site.params.get("resource") == "iron-plate":
+            rate = round(rate / 5, 2)                 # steel: five plates each
         ore = self._column_ore(site)
         return rate if ore is None else round(min(rate, ore), 2)
 

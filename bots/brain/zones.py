@@ -5160,7 +5160,10 @@ def input_goal(item: str, per_min: float, why: str, crew=None) -> dict:
         return {"do": "build", "module": "workshop", "item": item, "per_minute": per_min, "reflex": why}
     if item == "steel-plate":
         count = max(2, min(12, math.ceil(per_min / STEEL_PER_FURNACE)))
-        return {"do": "build", "module": "smelter_column", "resource": "iron-plate", "count": count, "reflex": why}
+        # onto one belt: from a chest per furnace the head's belt got one furnace's 3.75 a minute while 12 stood full
+        # (eval steady-bus-20, 828074920). The crew's own steel column keeps its chests
+        return {"do": "build", "module": "smelter_column", "resource": "iron-plate", "count": count, "into": "line",
+                "reflex": why}
     if item in ("stone", "stone-brick"):       # a stone mine (into furnaces for bricks)
         return {"do": "build", "module": "electric_mine", "resource": "stone", "count": 4,
                 "into": "furnace" if item == "stone-brick" else "chest", "reflex": why}

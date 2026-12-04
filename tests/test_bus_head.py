@@ -199,3 +199,16 @@ def test_the_land_between_the_wells_and_the_oil_block_is_looked_at():
     zones.crude_survey(world, z)
     for x, y in ((52, 260), (95, 180), (138, 105)):           # the wells, the way, the oil block: within one look (32)
         assert any(abs(a - x) <= 28 and abs(b - y) <= 28 for a, b in looks), (x, y, sorted(looks))
+
+
+def test_steel_for_the_bus_comes_off_one_belt():
+    """Eval steady-bus-20: the head's steel belt started at one furnace's chest: 3.75 a minute of the 72 it wanted."""
+    from brain import outposts
+    from brain.crew import Crew
+    goal = zones.input_goal("steel-plate", 45, "why")
+    assert outposts.SmelterColumn().layout(None, goal) == "line"
+    col = Site("smelter_column", {"resource": "iron-plate", "ports": [{"item": "iron-plate", "fed": (0, 0)}]}, (0, 0),
+               entities=[("stone-furnace", 0, 0, "north")] * 12)
+    crew = Crew.__new__(Crew)
+    crew.base = Base()
+    assert crew.line_rate({"rate": 45.0}, col) == 45.0
