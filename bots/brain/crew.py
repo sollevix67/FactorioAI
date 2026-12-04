@@ -46,7 +46,8 @@ ELECTRIC_TECH = "advanced-material-processing-2"    # electric furnaces: researc
 # the cheapest of anything (run 20261120-023103 spent packs on radar, gun-turret and lamp). All take green, so red
 # alone never goes off the road while green is still coming (test_overseer: idle labs never spend packs off it)
 FILLER_FIRST = ("mining-productivity-1", "research-speed-1", "inserter-capacity-bonus-1", "toolbelt",
-                "research-speed-2", "inserter-capacity-bonus-2", "logistics-2", "bulk-inserter")
+                "research-speed-2", "inserter-capacity-bonus-2", "logistics-2", "bulk-inserter",
+                "mining-productivity-2")
 LAB_TECHS = ("research-speed-1", "research-speed-2", "research-speed-3")
 MEDIUM_POLE = "medium-electric-pole"
 POLES = (POLE, MEDIUM_POLE)
@@ -3574,6 +3575,9 @@ class Crew:
             # switches back the moment a roadmap tech can be researched
             held = None
             pick = next((t for t in FILLER_FIRST if ready(t)), None)
+            if pick is None and "chemical-science-pack" in made:       # blue is made: any other, before they stop
+                pick = min((t for t in self.kn.techs if ready(t) and self.kn.techs[t].get("unit_count")),
+                           key=lambda t: self.kn.techs[t]["unit_count"], default=None)
         if look:
             return pick
         if pick is None and made != some:
@@ -6429,6 +6433,12 @@ class Crew:
         # spare sources promised to a belt a port just tapped (_feed_reserve): boost_links below feeds them in,
         # and no other port takes them for a belt of its own meanwhile. Each link step starts afresh.
         self._promised, self._reserves, self._feed_len = {}, {}, {}
+        try:
+            swept = self.sweep_strays()
+        except Exception as exc:  # noqa: BLE001 - a stub crew, or a piece no walk reaches: the links go on
+            swept = self.log(f"[crew] loose belts not swept: {type(exc).__name__}: {str(exc)[:100]}")
+        if swept:
+            parts.append(swept)
         expired = self.expire_gone()                  # kept belts no new source could be fed into: linked afresh
         if expired:
             parts.append("; ".join(expired))
@@ -8079,6 +8089,54 @@ class Crew:
                 self.w.pickup(name, x, y, d)
             except BuildError:
                 pass
+            # what could not be reached is remembered (sweep_strays). Stream run 1204, minute 243: a half-laid coal
+            # belt stayed behind, the next one was laid through it, and its tunnel joined the old piece: a boiler and
+            # two new iron columns got no coal
+            fp = getattr(self.w, "footprint", None)
+            if "belt" in name and fp is not None and set(fp(name, x, y, d)) & set(getattr(self.w, "used", ())):
+                self.__dict__.setdefault("strays", []).append((name, x, y, d))
+
+    def _tunnel_thieves(self) -> list:
+        """Belts nobody owns that stand in the tunnel of one of our links, on its axis (the game joins them to it and
+        the link behind is cut off), with the loose belts that lead to them."""
+        from . import belts
+        known = getattr(self.w, "entities", None) or {}
+        at = lambda x, y: (math.floor(x), math.floor(y))
+        own = {at(x, y) for s in self.base.sites for _n, x, y, *_ in s.entities}
+        own |= {at(x, y) for s in self.base.sites for _n, x, y, *_ in (s.params or {}).get("placed") or ()}
+        own |= {at(x, y) for ln in self.links for _n, x, y, *_ in ln.get("entities", [])}
+        loose = {at(x, y): (e["name"], x, y, e.get("direction") or "north") for (x, y), e in known.items()
+                 if e.get("name") in ("transport-belt", "underground-belt") and at(x, y) not in own}
+        out: list = []
+        for ln in self.links:
+            ugs = [(at(x, y), d) for n, x, y, d in ln.get("entities", []) if n == "underground-belt"]
+            for (a, d), (b, e) in zip(ugs, ugs[1:]):
+                dx, dy = belts.VEC.get(d, (0, 0))
+                n = (b[0] - a[0]) * dx + (b[1] - a[1]) * dy
+                if d != e or not 1 < n <= belts.UG_REACH or b != (a[0] + n * dx, a[1] + n * dy):
+                    continue
+                todo = [t for t in ((a[0] + k * dx, a[1] + k * dy) for k in range(1, n)) if t in loose
+                        and loose[t][0] == "underground-belt" and belts.AXIS.get(loose[t][3]) == belts.AXIS.get(d)]
+                while todo and len(out) < 30:
+                    t = todo.pop()
+                    if t in loose:
+                        out.append(loose.pop(t))
+                        todo += [(t[0] + i, t[1] + j) for i, j in belts.VEC.values()]
+        return out
+
+    def sweep_strays(self) -> str | None:
+        """Take up the belts an undone link left behind because they were out of reach then."""
+        if self._minute() < self.__dict__.get("_stray_rest", -1e9):
+            return None
+        strays = list(dict.fromkeys([tuple(q) for q in self.__dict__.pop("strays", None) or []] + self._tunnel_thieves()))
+        if not strays:
+            return None
+        self._undo(strays)
+        if self.__dict__.get("strays"):               # still out of reach: not walked to at every link step
+            self._stray_rest = self._minute() + 15.0
+        n = len(strays) - len(self.__dict__.get("strays") or [])
+        self.log(f"[crew] took up {n} of {len(strays)} belt pieces an undone link had left behind")
+        return f"took up {n} loose belt pieces" if n else None
 
     def _unlink(self, rec: dict) -> None:
         """Take a link up (its inserter, belts and poles back into the inventory) and forget it. A pole of the link
@@ -8233,6 +8291,8 @@ class Crew:
         ugs = {((math.floor(x), math.floor(y)), d) for s in self.base.sites for name, x, y, d in s.entities
                if name == "underground-belt"}
         ugs |= {((math.floor(x), math.floor(y)), d) for ln in self.links for name, x, y, d in ln.get("entities", [])
+                if name == "underground-belt"}
+        ugs |= {((math.floor(x), math.floor(y)), d) for name, x, y, d in self.__dict__.get("strays") or ()
                 if name == "underground-belt"}
         return belts.ug_cover(ugs)
 
