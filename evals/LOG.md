@@ -8,6 +8,39 @@ One entry per change that was measured, newest first. Each entry gives:
 
 Keep entries short; the numbers are in results.jsonl.
 
+## 2026-12-04 (evening): live on stream from a fresh world, fixed while it played (run 20261204-125903-4a3b00)
+
+The user's rule for today: stream it, and fix, resume or restart what goes wrong until 21:00. **No eval backs these
+changes** (about 40 commits, aa3394d to the end of `next-fixes`), so `main` stays on the old code until `compare` says no worse.
+
+**A fresh world reached machine-made blue science for the first time** (no hand-made packs, but 17 restarts with code fixes). Game minutes: red 88, green 144,
+blue 354, purple researched 420 and made 478, yellow researched 639. In the last
+10 game minutes before the stream ended (minute 731): red 15, green 15, blue 22, purple 14 used a minute (from stock; it makes
+about 2), all 8 labs working. Yellow has no factory yet: its processing-unit, battery and electric-engine workshops were being built.
+
+**What held it back, in order of effect:**
+- Plates: every new far field failed. It asked for electric furnaces nobody could make, or smelted on the wrong side of
+  the base. Fields now smelt by the bus head, with furnaces the crew can have.
+- An advanced-circuit factory stood idle for hours: its branch off the bus was full of gears and stone after a re-lay. Such
+  branches now raise an alert and get cleaned.
+- Yellow's workshops waited for pumps, whose engine units only machines can make. The crew now takes them out of the machines.
+- Purple science grew while no research took it, and then counted as "does not come" with 750 packs on the belts.
+- The AI was off from 15:20 to 18:40: the daily cap was reached. The strategist's report listed every laid bus tile (95k of 134k
+  tokens a call); without it and what the overseer got twice, the same calls should cost about a third less (estimate).
+
+**Open:**
+- Not seen live yet: the bus-tap cleaning (queued all evening behind long builds; the rules now put it first), the shorter
+  legs of long walks, modules asked for only when they can be had.
+- The far copper smelter (site 97, 480 plates a minute) does not reach the bus head. The line it should join is almost all
+  tunnels, and its one free side-join spot is walled in. The corner at (-98, -3) has room, but a join there halves the main belt.
+- Site 20 (copper smelter) is reported as waiting on coal, but its ore field is mined out.
+- No shore is left for a new power station; the far coal field (590 tiles) has no route.
+- The AI spend ledger undercounts: $9.5 against $13.8 in the usage log for this run.
+
+**`purple-1` to `purple-7`** (rules, blue-chain from `steady-purple828` and `steady-blue328`): blue reached its target after
+about 30 minutes, but no row passes. `purple-6` and `-7` played all 400 minutes and ended with every science at 0:
+copper ran out, most likely the far-field bug fixed above. Not run again on the fix.
+
 ## 2026-12-04 (afternoon): blue science from a clean save, no help (labels `final-oil` to `final-oil-4`, `steady-final`)
 
 `steady-oilcheck828` (828074920, minute 224, red and green only) went to machine-made blue science by itself: oil block at

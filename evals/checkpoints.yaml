@@ -345,6 +345,24 @@ steady-b2adb0:
   save: m00251-auto-045123
   seed: 315719412
   stage: plastics
+steady-blue328:
+  added: '2026-12-04'
+  era: zones
+  minute: 328.5
+  note: 'steady bus, 828074920: blue science runs since 307; the long coal trunk not
+    laid yet'
+  rates:
+    blue: 10.4
+    green: 14.7
+    plastic: 41.4
+    purple: 0.0
+    red: 14.4
+    techs: 14
+    yellow: 0.0
+  run: 20261204-121839-7917ab
+  save: m00328-auto-131120
+  seed: 828074920
+  stage: blue
 steady-blue828:
   added: '2026-12-04'
   era: zones
@@ -487,3 +505,21 @@ steady-oilcheck828:
   save: m00223-auto-092845
   seed: 828074920
   stage: plastics
+steady-purple828:
+  added: '2026-12-04'
+  era: zones
+  minute: 420.2
+  note: 'steady bus, 828074920: red, green and blue run at 10 a minute; electric furnaces
+    built; purple next'
+  rates:
+    blue: 11.6
+    green: 11.7
+    plastic: 46.6
+    purple: 0.0
+    red: 11.7
+    techs: 15
+    yellow: 0.0
+  run: 20261204-121839-7917ab
+  save: m00420-auto-135718
+  seed: 828074920
+  stage: blue
