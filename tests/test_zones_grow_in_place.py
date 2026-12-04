@@ -172,3 +172,16 @@ def test_every_planned_factory_can_be_expanded_in_its_own_slot():
             stuck.append(b.product)
     assert set(stuck) <= FULL_FROM_THE_START, stuck
     assert len({b.product for b in seg.__dict__["future"]}) > 5         # (blue and purple's blocks are in the plan)
+
+
+def test_a_block_that_grew_after_the_next_era_was_planned_is_kept_by_it():
+    """Map 757466790: era 3 was planned, then the circuit block grew; era 3 opened on the old plan, saw another design
+    in that slot and queued a rebuild."""
+    scan, w, z, seg = fresh_zones()
+    gear = _block(seg, "iron-gear-wheel")
+    base, site = _site(z, gear)
+    kit = z.opened[1].get("kit") or seg.kit
+    z.segment(2, w, kit)                                                     # planned ahead, as the opening check does
+    z.record_growth(gear, zones.in_place_plan(z, gear))
+    z.open_segment(2, w, kit)
+    assert z.opened[2]["rework"] == [] and gear.key in z.opened[2]["built"]

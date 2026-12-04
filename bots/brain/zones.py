@@ -1760,6 +1760,7 @@ class Zones:
             return self._seg[key]
         seg = design_segment(self, n, kit, self.floorplan(world, scan), growth=growth)
         seg = self._apply_grown(n, seg)
+        seg.__dict__["grown_rev"] = self.__dict__.get("grown_rev", 0)
         self._seg[key] = seg
         return seg
 
@@ -1801,6 +1802,7 @@ class Zones:
         if st is None:
             return
         st.setdefault("grown", {})[block.key] = slot_grow.to_json(plan)
+        self.grown_rev = self.__dict__.get("grown_rev", 0) + 1
         for key in list(self._seg):
             if key[0] == block.n:
                 self._seg[key] = self._apply_grown(block.n, self._seg[key])
@@ -1817,6 +1819,11 @@ class Zones:
     def open_segment(self, n: int, world=None, kit=None, minute: float = 0.0, log=None) -> Segment:
         seg = self.segment(n, world, kit)
         fresh = n not in self.opened
+        if fresh and seg.__dict__.get("grown_rev") != self.__dict__.get("grown_rev", 0):
+            # planned before a block grew: that block would count as changed and be rebuilt (map 757466790's circuits)
+            for key in [k for k in self._seg if k[0] == n]:
+                del self._seg[key]
+            seg = self.segment(n, world, kit)
         lin = bool(self.__dict__.get("linear"))
         self.opened.setdefault(n, {"built": {}, "minute": minute, "kit": seg.kit,
                                    "growth": any(b.growth for b in seg.blocks), "keep_cover": True,
