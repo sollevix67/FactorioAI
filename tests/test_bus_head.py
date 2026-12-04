@@ -187,3 +187,15 @@ def test_a_bus_goal_of_an_older_plan_lays_the_live_bus():
     z.opened[0] = {"built": {}}
     zones.run_bus_goal(crew, {"do": "bus", "segment": 0})
     assert [s.id for s in crew.base.of("bus")] == [site.id]
+
+
+def test_the_land_between_the_wells_and_the_oil_block_is_looked_at():
+    """Map 757466790: the wells lay past a strip of unseen land, so no crude line was planned."""
+    from types import SimpleNamespace as NS
+    looks = []
+    world = NS(resources={"crude-oil": [(52, 260)]}, pos=(40, 77), observe_range=256, seen=set(),
+               observe=lambda r, x, y, include: looks.append((x, y)))
+    z = NS(corridors={"oil": NS(kind="oil", tiles={(94, 105), (183, 105)})})
+    zones.crude_survey(world, z)
+    for x, y in ((52, 260), (95, 180), (138, 105)):           # the wells, the way, the oil block: within one look (32)
+        assert any(abs(a - x) <= 28 and abs(b - y) <= 28 for a, b in looks), (x, y, sorted(looks))

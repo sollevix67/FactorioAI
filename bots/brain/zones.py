@@ -3498,6 +3498,7 @@ def after_build(crew, site) -> str:
                 note = (note + "; " if note else "") + got
         if z.reserved and OIL_LAZY and not z.oil_linked() and \
                 (z.oil_tried is None or now - z.oil_tried >= RETRY_MIN):
+            _safe(crew, "a look at the way to the crude", crude_survey, w, z)
             snap = z.oil_snapshot(w, crew.base)          # crude known: keep its corridor free from now on
             if snap is not None:
                 z.oil_tried = now
@@ -4293,19 +4294,37 @@ def grow_in_place(crew, site_id) -> str:
     return note
 
 
-def survey(world, base, half: int = 160, step: int = 40) -> None:
+CRUDE_LOOK = 40            # tiles looked at around the ground between the wells and the oil block
+
+
+def crude_survey(world, z) -> None:
+    """The land between the nearest wells and the oil block, looked at before its crude line is planned. Map
+    757466790: the wells lay past a strip of unseen land, no line was found, and a free-form workshop took the crude."""
+    stub = [t for c in z.corridors.values() if c.kind == "oil" for t in c.tiles]
+    wells = known_wells(world)
+    if not stub or not wells:
+        return
+    sc = (sum(t[0] for t in stub) / len(stub), sum(t[1] for t in stub) / len(stub))
+    for well in sorted(wells, key=lambda t: math.dist(t, sc))[:1]:
+        (x0, x1), (y0, y1) = (sorted((round(a), round(b))) for a, b in zip(well, sc))
+        survey(world, None, centre=((x0 + x1) / 2, (y0 + y1) / 2),
+               half=(x1 - x0) // 2 + CRUDE_LOOK, half_y=(y1 - y0) // 2 + CRUDE_LOOK)
+
+
+def survey(world, base, half: int = 160, step: int = 40, centre=None, half_y: int | None = None) -> None:
     """Remote looks (no walking) over the land round the base, so the floorplan has ground to plan on. Points the
     level's observe range does not reach are skipped. The looks (radius 32) overlap: 64 apart they left a diamond of
     unseen land between every four, and a 40-wide spine never crossed one (the zones test, seed 626262: 107k tiles
     seen out to 200 tiles, yet every spine stopped after 1-2 cells)."""
-    centre = (base.centre if base is not None else None) or getattr(world, "pos", None)
+    centre = centre or (base.centre if base is not None else None) or getattr(world, "pos", None)
     look = getattr(world, "observe", None)
+    half_y = half if half_y is None else half_y
     if centre is None or look is None:
         return
     rng = float(getattr(world, "observe_range", 60)) - 2
     pos = getattr(world, "pos", centre)
     for dx in range(-half, half + 1, step):
-        for dy in range(-half, half + 1, step):
+        for dy in range(-half_y, half_y + 1, step):
             x, y = centre[0] + dx, centre[1] + dy
             if math.dist((x, y), pos) > rng:
                 continue
