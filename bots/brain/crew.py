@@ -9171,8 +9171,21 @@ class Crew:
         distrust = False                              # a wait brought far less: smelt in the crew's furnaces
         dry: set = set()                              # spots that gave nothing (run 20261121-140755: 61 empty visits)
 
+        def stocked() -> set:
+            """Chests in reach that fill with the plate: before the furnaces, which a belt drains. The feed chests of
+            the start yard's factories too. Stream run 1204, minute 270: 6,300 iron plates stood in the old gear
+            factory's, while the crew went round 30 empty furnaces for 20 minutes with 2 plates in hand."""
+            at = {(x, y) for s in self.base.sites for x, y, what in s.chests if what == plate}
+            at |= {tuple(b) for s in self.base.sites for b in (s.params.get("crew_boxes") or {}).get(plate, [])}
+            return {q for q in at | feeds() if math.dist(q, self.w.pos) < 150}
+
+        def feeds() -> set:
+            return {(pt["chest"][0] + 0.5, pt["chest"][1] + 0.5) for s in self.base.of("factory")
+                    if not s.params.get("segment_block") for pt in s.params.get("ports") or []
+                    if pt.get("item") == plate and pt.get("chest")}
+
         def smelters():                  # furnaces we smelt in, and the chests electric mines and cells fill
-            return ([tuple(b) for s in self.base.sites for b in (s.params.get("crew_boxes") or {}).get(plate, [])]
+            return (list(feeds()) + [tuple(b) for s in self.base.sites for b in (s.params.get("crew_boxes") or {}).get(plate, [])]
                     + [(x, y) for s in self.base.sites for x, y, p in s.plate_furnaces if p == plate]
                     + [(x, y) for s in self.base.sites for x, y, what in s.chests if what == plate])
         while time.monotonic() < deadline:
@@ -9184,7 +9197,8 @@ class Crew:
             self.checkpoint()
             self.w.doing(f"collecting {plate} ({self.w.inventory.get(plate, 0)}/{total})")
             own = set(self.hand_furnaces_of(ore))
-            for x, y in sorted(smelters(), key=lambda q: math.dist(q, self.w.pos)):
+            first = stocked()
+            for x, y in sorted(smelters(), key=lambda q: (q not in first, math.dist(q, self.w.pos))):
                 if (x, y) in dry and (x, y) not in own:
                     continue                          # empty last time: a belt drains it, do not walk there again
                 n = self.w.extract(x, y, plate, short - got)

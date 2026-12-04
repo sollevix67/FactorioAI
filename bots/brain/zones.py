@@ -4570,6 +4570,9 @@ def lay_bus(crew, n: int, items, extra=()) -> str:
                     short.add(nm)
                     continue
                 steps.append(s)
+        # along the spine, every line at once: network by network the crew walked 170 tiles between a U-shaped spine's
+        # legs for each few belts (eval purple-6; its whole bus: 25,000 tiles of walking, 4,900 in this order)
+        steps.sort(key=lambda s: _walk_order(seg, s))
         steps = _skip_standing(crew, site, steps, done)
         kit = dict(Counter(s.name for s in steps))
         if kit:
@@ -4628,6 +4631,7 @@ def bus_use(crew, seg, blocks) -> set | None:
     return needed(seg.bus, owners | ({"corridor:oil"} if oil_built(crew) else set()))
 
 
+BUS_STRETCH = (8, 10)     # tiles along and across the spine the crew lays every piece of before it steps on
 BUS_PARTIAL = True        # a floorplan with a build order lays its bus only as far as the standing blocks need
 BUS_REACH_PAST = 12       # tiles past the farthest standing block's port a partly laid bus line still runs
 
@@ -4642,6 +4646,20 @@ def _along_of(seg, t) -> int | None:
         if 0 <= lat < r.w and lo <= pos <= hi:
             return along(runs, r.k, pos)
     return None
+
+
+def _walk_order(seg, step) -> tuple[int, int]:
+    """Where a bus step comes when the crew walks up the spine once, side to side."""
+    stretch = _step_along(seg, step) // BUS_STRETCH[0]
+    t = (int(step.tiles[0][0]), int(step.tiles[0][1]))
+    lat = next((r.pos_lat(t)[1] for r in getattr(seg.bus, "runs", None) or [] if _on_run(r, t)), 0) // BUS_STRETCH[1]
+    return stretch, -lat if stretch % 2 else lat
+
+
+def _on_run(r, t) -> bool:
+    lo, hi = r.span()
+    pos, lat = r.pos_lat(t)
+    return 0 <= lat < r.w and lo <= pos <= hi
 
 
 def _step_along(seg, step) -> int:
