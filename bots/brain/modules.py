@@ -389,7 +389,9 @@ class SteamPower(Module):
 
     def kit(self, w, base, p):
         e = max(1, min(2, int(p.get("engines", 2))))
-        kit = {"offshore-pump": 1, "pipe": 12}
+        # a later station's water line may be longer, and a crew low on plates cannot craft the rest (eval purple-5:
+        # "pipe line ...: not_in_inventory", half-built stations taken down and built again)
+        kit = {"offshore-pump": 1, "pipe": 30 if base is not None and base.of("steam_power") else 12}
         for name, *_ in self.template(w, e)["parts"]:
             kit[name] = kit.get(name, 0) + 1
         kit["small-electric-pole"] = kit.get("small-electric-pole", 0) + 1     # one spare, for wiring it in

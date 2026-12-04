@@ -8887,9 +8887,9 @@ class Crew:
         a build may want hundreds). Run 20261130-150303: 315 belts crafted by hand in one go. Returns the kit
         (a total from here on when anything was taken: extra=False) and extra."""
         from .mall import MALL_ITEMS as MALL
-        stands = {what for s in self.base.sites if s.kind not in ("storage", "depot")
-                  for *_, what in s.chests if what in MALL}
-        if not stands:
+        booked = {what for s in self.base.sites if s.kind not in ("storage", "depot") for *_, what in s.chests}
+        stands, parts = booked & MALL, booked & set(self.PART_TRIP)
+        if not stands and not parts:
             return kit, extra
         want = {k for k in kit if k in stands}
         inv = self.w.inventory
@@ -8906,11 +8906,19 @@ class Crew:
         on_the_way: dict[str, int] = {}
         for rec, times in plan.steps:
             for it, per in self.kn.products(rec).items():
-                if it in stands and it not in kit:
+                # the kit's own items too: what is still to craft of them is what its other items eat (stream run
+                # 1204, minute 292: 106 belts taken for a link, then 106 more crafted for its undergrounds, with
+                # 1,750 in the chest and 3,200 gears in another)
+                if it in stands or it in parts:
                     on_the_way[it] = on_the_way.get(it, 0) + math.ceil(per * times)
         for it, n in sorted(on_the_way.items()):
-            self.from_mall(it, n)
+            if n >= self.PART_TRIP.get(it, 1):
+                self.from_mall(it, n)
         return kit, extra
+
+    PART_TRIP = {"iron-gear-wheel": 30}      # parts worth a walk to a chest of them, from this many on
+    MALL_SPARE = {"transport-belt": 200, "underground-belt": 50}      # a visit takes at least this many, so the next
+                                             # links do not walk back for 9 belts each
 
     def from_mall(self, item: str, want: int) -> int:
         """Up to `want` more of a construction item without crafting or waiting: storage first, then every chest
@@ -8926,7 +8934,7 @@ class Crew:
             if got >= want:
                 break
             self.ensure_space(6)
-            ask = want - got
+            ask = max(want - got, self.MALL_SPARE.get(item, 0))
             n = self.w.extract(x, y, item, ask)
             got += n
             st = mall.seen_stock(self, x, y)

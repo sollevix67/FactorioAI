@@ -71,14 +71,30 @@ def test_construction_items_come_out_of_mall_chests_before_any_crafting():
     belts = c.base.add(Site("factory", {"item": "transport-belt", "slot": "reserve-3", "per_minute": 5}, (10, 0)))
     belts.chests = [(10.5, 3.5, "transport-belt")]
     c._make({"transport-belt": 120})
-    assert c.w.inventory["transport-belt"] == 120 and not c.w.crafts          # all from the chest, nothing crafted
-    assert mall.taken(c) == {"transport-belt": 120} and not mall.hand_crafted(c)
+    assert c.w.inventory["transport-belt"] == 200 and not c.w.crafts          # all from the chest, with some to spare
+    assert mall.taken(c) == {"transport-belt": 200} and not mall.hand_crafted(c)
     # an underground belt is crafted from belts: those come out of the chest too, only the undergrounds by hand
     c.w.inventory["transport-belt"] = 0
     c._make({"underground-belt": 10})
     assert [r for r, _ in c.w.crafts] == ["underground-belt"]
-    assert mall.taken(c)["transport-belt"] in (120 + 25, 120 + 26)       # 25 needed (13 belt crafts' worth)
+    assert mall.taken(c)["transport-belt"] == 300                        # 25 needed: the chest's last 100
     assert "transport-belt" not in mall.hand_crafted(c)
+
+
+def test_belts_for_the_kits_undergrounds_and_gears_come_out_of_chests_too():
+    """Stream run 1204, minute 292: 106 belts taken for a link, then 106 more (and their gears) crafted by hand for
+    its undergrounds, with 1,750 belts and 3,200 gears in chests."""
+    kn = _kn()
+    c = _crew(kn, {(10.5, 3.5): {"transport-belt": 600}, (20.5, 3.5): {"iron-gear-wheel": 900}})
+    c.w.inventory.update({"transport-belt": 100, "iron-plate": 500})
+    for item, x in (("transport-belt", 10.5), ("iron-gear-wheel", 20.5)):
+        c.base.add(Site("factory", {"item": item}, (x, 0))).chests = [(x, 3.5, item)]
+    c._make({"transport-belt": 100, "underground-belt": 20})
+    assert [r for r, _ in c.w.crafts] == ["underground-belt"]
+    assert "transport-belt" not in mall.hand_crafted(c)
+    c.w.inventory.update({"iron-plate": 500, "copper-plate": 500})
+    c._make({"inserter": 40})
+    assert "iron-gear-wheel" not in mall.hand_crafted(c)
 
 
 def test_what_the_mall_lacks_is_crafted_by_hand_and_booked_and_an_empty_chest_is_not_walked_to_again():

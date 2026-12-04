@@ -1088,13 +1088,14 @@ def detect(crew) -> list[dict]:
         starving = crew.foreman._labs_starving()
     except Exception:  # noqa: BLE001 - stub crews in tests
         starving = False
-    if starving:
+    fed = next((s for s in hand_labs if s.health.get("missing_science_packs", 0)), None)
+    if starving and fed is not None:
         # labs out of packs while packs are on hand or in chests: research is what everything waits on, so the
         # rule floor feeds them at once (the crew's lab round), ahead of the goal in hand
-        lab = next((s for s in hand_labs if s.health.get("missing_science_packs", 0)), None)
-        out.append({"level": "urgent", "key": f"labs-feed-{lab.id if lab else 0}",
+        # (none of the hand-fed kind: the bus feeds them, and there is no site to name. Eval purple-5's goal)
+        out.append({"level": "urgent", "key": f"labs-feed-{fed.id}",
                     "what": "labs wait for science packs that are on hand or in chests: taken to them now",
-                    "fix": {"do": "feed", "site": lab.id if lab else None, "item": "automation-science-pack"}})
+                    "fix": {"do": "feed", "site": fed.id, "item": "automation-science-pack"}})
     if base.of("labs") and not (w.research or {}).get("current"):
         out.append({"level": "warn", "key": "labs-idle", "what": "the labs have nothing to research", "fix": None})
     cur = crew.current
