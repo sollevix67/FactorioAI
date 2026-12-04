@@ -1648,6 +1648,12 @@ class Crew:
         if goal.get("item") == "copper-cable" and goal.get("do") == "build":
             from . import zones
             return zones.cable_not_needed(self, goal)
+        plate = {"iron-ore": "iron-plate", "copper-ore": "copper-plate"}.get(goal.get("resource"))
+        why = str(goal.get("reflex") or "")
+        if plate and goal.get("do") == "build" and goal.get("module") == "outpost" and why.startswith("rules:")                 and "of ore left" not in why:
+            from . import zones                       # the rule floor's own order, for a shortage that is gone
+            if zones.users_wait(self, plate) is False:
+                return f"no machine on the bus waits for {plate}: no new field for it"
         if goal.get("do") != "replace" or goal.get("force") or goal.get("early") or goal.get("electric"):
             return None                               # (an electric furnace swap is an upgrade, never a move)
         site = self.base.get(goal.get("site"))
