@@ -1650,6 +1650,12 @@ class Crew:
             return zones.cable_not_needed(self, goal)
         plate = {"iron-ore": "iron-plate", "copper-ore": "copper-plate"}.get(goal.get("resource"))
         why = str(goal.get("reflex") or "")
+        far = self.base.get(goal.get("site")) if goal.get("do") == "trunk" and goal.get("item") == "coal" else None
+        made = str(((far.params or {}).get("line") or {}).get("item") or "") if far is not None else ""
+        if made in ("iron-plate", "copper-plate") and why.startswith("rules:"):
+            from . import zones                       # eval purple-5: 25 minutes on coal for plates nobody waited for
+            if zones.users_wait(self, made) is False:
+                return f"no machine on the bus waits for {made}: site {far.id} gets no long coal belt now"
         if plate and goal.get("do") == "build" and goal.get("module") == "outpost" and why.startswith("rules:")                 and "of ore left" not in why:
             from . import zones                       # the rule floor's own order, for a shortage that is gone
             if zones.users_wait(self, plate) is False:
@@ -7582,7 +7588,7 @@ class Crew:
         free = lambda t: (t in mine or t in unblock or self._belt_free(t)) and t not in bad and t not in block
         ug = "underground-belt" in self.kn.unlocked
         skip: set = set()
-        for _ in range(4):
+        for _ in range(len(starts)):                   # (was 4: four splitter spots in a row a route ran back into hid the rest)
             opts = {st: v[0] for st, v in starts.items() if st not in skip}
             if not opts:
                 return None

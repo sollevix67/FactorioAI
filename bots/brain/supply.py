@@ -97,7 +97,7 @@ SMALL_MINE = 6                  # an electric mine of this many drills or fewer 
                                 # by the rule floor; bigger rows are the deciders' call (mine_upgrades shows them
                                 # every row a field would beat: a swap stops that mine's output while it is rebuilt)
 FIELD_RETRY_MIN = 30.0          # game minutes of mine rows after a near field failed to build
-CLEAR_RETRY_MIN = 60.0         # game minutes before another small mine is cleared for a field after one failed
+CLEAR_RETRY_MIN = 240.0        # game minutes before another small mine is cleared for a field after one failed
 
 
 def near_field(crew, resource: str, want: float, into: str, cleared: bool = False) -> dict | None:
