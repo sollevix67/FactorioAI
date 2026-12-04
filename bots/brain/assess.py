@@ -212,10 +212,11 @@ def coal_chain_alerts(crew) -> list[dict]:
 def input_chain_alerts(crew) -> list[dict]:
     """Belts that bring a factory less than its ports take (plates, circuits...): one source feeds more than it
     makes. The fix is another source fed into that belt (the link step), or more of the item made."""
+    from .zones import backs_up
     out = []
     for c in (crew.short_chains() if hasattr(crew, "short_chains") else []):
-        if c["item"] == "coal":
-            continue                                  # coal_chain_alerts
+        if c["item"] == "coal" or backs_up(crew, c["item"], float(c["gets_per_min"] or 0)):
+            continue                                  # coal_chain_alerts; short by the books, but it stands full
         what = (f"the {c['item']} belt from {c['chest']} feeds sites {c['feeds_sites']}, which take "
                 f"{c['burns_per_min']}/min, but its source gives {c['gets_per_min']}/min: their machines wait on it")
         if c["spare_sources"] and c["boost_may_retry"]:

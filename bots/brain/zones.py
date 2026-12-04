@@ -4907,7 +4907,7 @@ def backs_up(crew, item: str, got: float) -> bool:
     """The whole base makes well under what this one belt can bring: the plates stand on it unused, and more of them
     would too. Eval steady-bus-11, map 828074920: copper's lines stood full (35 made a minute, 244 could come), and
     the crew left for a far copper field instead of building the engines blue science waited for."""
-    made = (((getattr(crew.w, "stats", None) or {}).get("items") or {}).get(item) or {}).get("made_per_min")
+    made = (((getattr(getattr(crew, "w", None), "stats", None) or {}).get("items") or {}).get(item) or {}).get("made_per_min")
     return made is not None and made < HEAD_USED * got
 
 
