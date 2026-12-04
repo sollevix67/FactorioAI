@@ -3523,7 +3523,12 @@ class Crew:
         items = (getattr(self.w, "stats", None) or {}).get("items")
         if not items:                                  # no production statistics read yet: nothing says it does not
             return True
-        return float((items.get(pack) or {}).get("made_per_min") or 0) >= 5.0 or any(
+        st = items.get(pack) or {}
+        rate = float(st.get("made_per_min") or 0)
+        # a slow factory with hundreds of its packs waiting on the belts comes too: 750 purple ones stood unused
+        if rate > 0 and float(st.get("made") or 0) - float(st.get("used") or 0) >= 100:
+            return True
+        return rate >= 5.0 or any(
             (s.health or {}).get("full_output") for s in self.base.sites
             if s.kind in ("factory", "workshop") and (s.params or {}).get("item") == pack)
 
