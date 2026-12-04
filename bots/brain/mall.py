@@ -264,8 +264,6 @@ def check(crew, now: float | None = None) -> str:
         short = science_short(crew)
     except Exception:  # noqa: BLE001 - stub crews: nothing known to be short
         short = None
-    if short is not None:
-        return f"mall waits: science is short at {short[0]}"
     try:                                          # ... and until the first era's blocks stand (red, the labs, green):
         from . import build_order                 # eval steady-bus-3 laid 962 bus pieces for a belt block before green
         front = build_order.front(crew.zones, crew)
@@ -276,12 +274,15 @@ def check(crew, now: float | None = None) -> str:
     st = crew.__dict__.setdefault("mall_watch", {"seen": {}, "asked": {}})
     seen, asked = st.setdefault("seen", {}), st.setdefault("asked", {})
     hc = hand_crafted(crew, now)
+    # ... except belts: their factory stood in 1.6 game minutes on the stream, and gave 1,500 in two hours; in eval
+    # purple-7 the bus to the next block took 14 minutes of hand-crafting
+    waits = f"mall waits: science is short at {short[0]}" if short is not None else ""
     notes = []
     for item in list(seen):
         if item not in hc or not over_threshold(hc[item]) or has_mall(crew, item):
             seen.pop(item, None)
     for item, rec in hc.items():
-        if item not in MALL_ITEMS or not over_threshold(rec) or has_mall(crew, item):
+        if item not in MALL_ITEMS or not over_threshold(rec) or has_mall(crew, item)                 or (waits and item != "transport-belt"):
             continue
         first = seen.setdefault(item, now)
         if now - first < GRACE_MIN or now - asked.get(item, -1e9) < ASK_MIN:
@@ -294,4 +295,4 @@ def check(crew, now: float | None = None) -> str:
         if _propose(crew, goal):
             asked[item] = now
             notes.append(f"mall: {item} block queued ({size(rec):g}/min)")
-    return "; ".join(notes)
+    return "; ".join(notes) or waits

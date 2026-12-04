@@ -161,11 +161,12 @@ def test_the_rule_floor_proposes_a_mall_block_once_after_the_deciders_had_their_
 
 def test_no_mall_block_while_research_waits_on_a_short_science_stage(monkeypatch):
     """Eval green-d1de4b: an underground-belt block (89 game s of hand-crafting an hour) ran 61 game minutes
-    while red and green science stood dead."""
+    while red and green science stood dead. Belts alone do not wait: their factory takes two minutes and every
+    block's bus is belts."""
     from brain import upkeep
-    c = _hand_crew(100.0)
+    c = _hand_crew(100.0, item="underground-belt")
     mall.check(c, 100.0)
-    c.hand_log = [[110.0, "transport-belt", 200, 50.0]]
+    c.hand_log = [[110.0, "underground-belt", 200, 50.0]]
     monkeypatch.setattr(upkeep, "science_short", lambda crew: ("electronic-circuit", "copper-cable short"))
     assert mall.check(c, 100.0 + mall.GRACE_MIN + 1).startswith("mall waits") and not c.urgent
     monkeypatch.setattr(upkeep, "science_short", lambda crew: None)
