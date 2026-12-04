@@ -3114,6 +3114,8 @@ def order_check(crew, z, now: float) -> str:
                       "per_minute": round(float(b.spec.per_s) * 60, 1), "reflex": f"{why}: into {b.slot.id}"}]
     elif f["kind"] == "oil":
         from . import oil_zone
+        if not z.oil_linked():                 # before a workshop takes the wells (map 757466790)
+            _safe(crew, "the way to the crude", join_crude, crew, z, now)
         if oil_zone.route_ok(crew):
             goals = [oil_zone.goal(f"{why}: the oil block goes into its slots")]
         elif not z.oil_linked() and z.oil_snapshot(crew.w, crew.base) is None:
@@ -3407,6 +3409,21 @@ def attach(crew, zones: Zones | None) -> None:
         pass
 
 
+def join_crude(crew, z, now: float) -> str:
+    """The way from the crude wells to the oil block, looked at and kept free as soon as crude is known."""
+    w = crew.w
+    _safe(crew, "a look at the way to the crude", crude_survey, w, z)
+    snap = z.oil_snapshot(w, crew.base)
+    if snap is None:
+        return ""
+    z.oil_tried = now
+    think = getattr(w, "think", None)
+    res = think("planning the oil corridor", z.plan_oil, snap) if think is not None else z.plan_oil(snap)
+    if not z.apply_oil(*res, log=crew.log):
+        return ""
+    return "zones: crude line reserved" if "oil-line" in z.corridors else "zones: oil corridor reserved"
+
+
 def _safe(crew, what: str, fn, *args) -> str:
     """One step of the build hook on its own: a failure is logged and skips only that step."""
     try:
@@ -3498,15 +3515,9 @@ def after_build(crew, site) -> str:
                 note = (note + "; " if note else "") + got
         if z.reserved and OIL_LAZY and not z.oil_linked() and \
                 (z.oil_tried is None or now - z.oil_tried >= RETRY_MIN):
-            _safe(crew, "a look at the way to the crude", crude_survey, w, z)
-            snap = z.oil_snapshot(w, crew.base)          # crude known: keep its corridor free from now on
-            if snap is not None:
-                z.oil_tried = now
-                think = getattr(w, "think", None)
-                res = think("planning the oil corridor", z.plan_oil, snap) if think is not None else z.plan_oil(snap)
-                if z.apply_oil(*res, log=crew.log):
-                    note = (note + "; " if note else "") + ("zones: crude line reserved" if "oil-line" in z.corridors
-                                                            else "zones: oil corridor reserved")
+            got = join_crude(crew, z, now)
+            if got:
+                note = (note + "; " if note else "") + got
         if z.reserved and not z.is_open(1) and z.tried_open != now:
             ok, _ = z.ready(1, crew)
             if ok:
