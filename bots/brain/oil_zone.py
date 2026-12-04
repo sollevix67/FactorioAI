@@ -330,6 +330,53 @@ def sink_pipes(zone) -> None:
                     lst += [E(PTG, *part[0], 1, 1, opposite(ahead), "ptg"), E(PTG, *part[-1], 1, 1, ahead, "ptg")]
 
 
+def plan_poles(zone, kit, corridor: set, spine: set) -> None:
+    """The fewest poles that join the blocks and the field to the spine, along the oil corridor, instead of the
+    design's own. Run a8c28d: 215 medium poles (2,700 iron plates) lined the corridor and the water pipe (its pump takes
+    no power), the kit was never finished, and the field's poles did not even reach the blocks'."""
+    import heapq
+    from atlas.layout.oilzone import world_entities
+    from atlas.plan.data import game
+    wire = game().pole(kit.pole)[1]
+    line = {e.tile for e in zone.entities if e.kind == "pole"}
+    ends = {e.tile for lst in [world_entities(wd) for _, _, wd in zone.blocks] + [zone.field.entities]
+            for e in lst if e.name == kit.pole}
+    taken = {t for e in zone.all_entities() if e.tile not in line for t in e.tiles}
+    spots = (line | set(corridor) | ends) - (taken - ends)
+    if not line or not ends:
+        return
+    r = int(wire)
+    step = [(dx, dy) for dx in range(-r, r + 1) for dy in range(-r, r + 1) if 0 < math.hypot(dx, dy) <= wire]
+    keep = {min(line, key=lambda t: min((math.dist(t, q) for q in spine), default=0.0))}
+    while not ends <= keep:                          # the nearest end still out, over the fewest new poles
+        dist = {t: 0.0 for t in keep}
+        prev: dict = {}
+        heap = [(0.0, t) for t in sorted(keep)]
+        hit = None
+        while heap:
+            g, t = heapq.heappop(heap)
+            if g > dist[t]:
+                continue
+            if t in ends and t not in keep:
+                hit = t
+                break
+            for dx, dy in step:
+                n = (t[0] + dx, t[1] + dy)
+                if n in spots:
+                    ng = g + (0.0 if n in ends else 1.0)
+                    if ng < dist.get(n, 1e9):
+                        dist[n], prev[n] = ng, t
+                        heapq.heappush(heap, (ng, n))
+        if hit is None:
+            return                                   # no way along the corridor: left as designed
+        while hit not in keep:
+            keep.add(hit)
+            hit = prev[hit]
+    from atlas.design.model import E
+    zone.entities = [e for e in zone.entities if e.kind != "pole"] + [
+        E(kit.pole, *t, kind="pole") for t in sorted(keep - ends)]
+
+
 def design_oil(z, kit=None, world=None, base=None, terms=None, fresh: bool = False):
     """The oil zone for the zones' oil corridor and slots (an atlas OilZone), sized to FINAL_ERA's oil blocks, or
     None when there is none or it is not clean (zone.problems or zone.check(); why in z.oil_why). Cached on the
@@ -368,6 +415,7 @@ def design_oil(z, kit=None, world=None, base=None, terms=None, fresh: bool = Fal
                 got = _build(fp, fid, specs, terms, kit, set(free_w), order=order)
                 if not got.problems:
                     sink_pipes(got)
+                    plan_poles(got, kit, fp.corridors["oil"].tiles, {c[0] for c in fp.corridors["spine"].path})
                 errs = list(got.problems) or got.check()
                 if errs:
                     why = why or errs[0]

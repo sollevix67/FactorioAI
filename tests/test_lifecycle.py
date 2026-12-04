@@ -195,6 +195,10 @@ def test_a_short_belt_is_fed_from_a_tap_of_a_belt_with_some_to_spare():
     assert boost["boost_into"] is short and boost.get("tap_of") is rich
     load, supply = crew._budget("iron-plate")[(0.5, 10.5)]
     assert load > 5.0                                                 # the tapped source gives what it lends
+    # and that belt lends what is left (map 315719412: a coal belt with 100 a minute to spare fed another belt, and
+    # the oil block's coal port found no source)
+    other = crew.base.add(Site("factory", {"item": "y"}, (30, 20)))
+    assert any(ln is boost for _, ln in crew._belt_taps("iron-plate", other, 1.0))
 
 
 # ------------------------------------------------------------------ 3. rates after an upgrade

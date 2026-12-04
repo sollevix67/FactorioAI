@@ -103,6 +103,12 @@ def test_oil_slots_are_sized_for_the_final_era_and_the_zone_designs_clean():
     assert not set(tiles) & set(w.used)
     sp = z.corridors["spine"].tiles
     assert not set(tiles) & sp                                           # the bus's own land stays the bus's
+    # its poles are one network, and few (run a8c28d: 215 of them, in two pieces)
+    poles = {e.tile for e in ents if e.name == kit.pole}
+    net = [min(poles)]
+    for t in net:
+        net += [q for q in poles if q not in net and (q[0] - t[0]) ** 2 + (q[1] - t[1]) ** 2 <= 81]
+    assert set(net) == poles and len(poles) <= 60
 
 
 def test_well_amounts_go_into_the_scan_and_size_the_pumpjacks():

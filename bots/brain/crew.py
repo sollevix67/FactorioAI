@@ -6268,7 +6268,7 @@ class Crew:
         idle = [q for q in self.links if tuple(q.get("boost_of") or ()) == tuple(root) and q.get("tap_of") is None
                 and q.get("tap_site") is None and isinstance(q.get("boost_into"), dict)
                 and gives.get(id(q), 1e9) < 0.5 * self._source_rate(tuple(q["source"]), item)
-                and not self._before_taps(q["port"], q["boost_into"])]
+                and not self._before_taps(q["port"], q["boost_into"]) and not any(h.get("tap_of") is q for h in self.links)]
         for q in idle[:3]:
             x, y = q["source"]
             own = {tuple(t) for name, ex, ey, d in q.get("entities", []) for t in self.w.footprint(name, ex, ey, d)}
@@ -7299,8 +7299,9 @@ class Crew:
         budget = self._budget(item)
         memo: dict = {}
         for ln in self.links:
-            if (ln["item"] != item or ln.get("to_site") == getattr(consumer, "id", None)
-                    or ln.get("boost_into") is not None or ln.get("kind") == "trunk"
+            # (a belt fed into a short one lends what its source has left: map 315719412's new coal depot gave 17 of
+            # its 120 a minute to another belt, and the oil block's coal port found no source)
+            if (ln["item"] != item or ln.get("to_site") == getattr(consumer, "id", None) or ln.get("kind") == "trunk"
                     or self._link_tap_count(ln) >= self.LINK_TAPS):
                 continue
             root = self._coal_root(ln)                # none: nothing feeds it, or only the port's own belt (a circle)
