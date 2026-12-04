@@ -3069,6 +3069,17 @@ def _propose(crew, goal: dict) -> bool:
         return True
 
 
+HEAD_STARVES = 0.5        # a head port that brings under this share of what its standing blocks take
+
+
+def _head_starves(crew, item: str) -> bool:
+    found = head_port_for(crew, item)
+    if found is None or users_wait(crew, item) is False:
+        return False
+    pt = found[1]
+    return head_got(crew, pt) < HEAD_STARVES * float(pt.get("per_minute") or 0)
+
+
 def _first_feeds(crew) -> None:
     """The first trunk into a head port that gets nothing goes before the build order's next block: that block
     waits on it. Eval final-oil: the oil block stood 40 minutes without coal, each new block queued ahead of it."""
@@ -3079,6 +3090,9 @@ def _first_feeds(crew) -> None:
     empty = {(s.id, pt["item"]) for n in crew.zones.live() for s in [bus_site(crew, n)] if s is not None
              for pt in s.params.get("ports", []) if pt.get("item") and not pt.get("fed")}
     first = [g for g in urgent if g.get("do") == "trunk" and (g.get("site"), g.get("item")) in empty]
+    # ... and the plates of a head port whose standing blocks starve. Stream run 1204, minute 60 to 117: the iron head
+    # got 19 of 130 a minute while labs, circuits and green science went up ahead of its iron field
+    first += [g for g in urgent if g.get("for_head") and g.get("do") == "build" and _head_starves(crew, g["for_head"])]
     # a slot block's faster or extra machines too: minutes of work that lift the rate the whole base waits on. Eval
     # purple-1: blue science stood at 10/min for two hours, its upgrade last in a queue of far fields
     slots = {s.id for s in crew.base.sites if (s.params or {}).get("segment_block")}

@@ -255,3 +255,21 @@ def test_a_plate_is_short_only_while_the_blocks_that_take_it_wait_for_it():
     crew.urgent[:] = [{"do": "build", "module": "outpost"}, {"do": "upgrade", "site": site.id}]
     zones._first_feeds(crew)
     assert crew.urgent[0] == {"do": "upgrade", "site": site.id}
+
+
+def test_the_field_of_a_starving_head_goes_before_the_next_block():
+    """Stream run 1204: the iron head got 19 of 130 a minute while circuits and green science went up first."""
+    scan, w, z, seg = fresh_zones()
+    crew = bus_crew(z, Base())
+    site, pt = _head(crew, z, seg)
+    item = pt["item"]
+    field = {"do": "build", "module": "outpost", "for_head": item}
+    block = {"do": "build", "module": "factory", "item": "logistic-science-pack"}
+    _fed_by(crew, pt, 0.2 * pt["per_minute"])
+    crew.urgent[:] = [block, field]
+    zones._first_feeds(crew)
+    assert crew.urgent == [field, block]
+    _fed_by(crew, pt, pt["per_minute"])                                      # it gets what it takes: the block first
+    crew.urgent[:] = [block, field]
+    zones._first_feeds(crew)
+    assert crew.urgent == [block, field]
