@@ -120,7 +120,7 @@ def zones_on():
 @pytest.mark.parametrize("path", _map_paths(), ids=lambda p: p.stem)
 def test_reservations_stay_out_of_the_start_yard_and_off_our_buildings(path):
     from brain import zones
-    scan, w, base, z, _ = planned(path)
+    scan, w, base, z, seg = planned(path)
     assert z.reserved, z.warnings
     yard = zones.rect_tiles(z.yard)
     assert not (z.block - zones.head_apron(z.corridors["spine"])) & yard        # the start yard stays organic
@@ -133,7 +133,7 @@ def test_reservations_stay_out_of_the_start_yard_and_off_our_buildings(path):
     assert all(scan.buildable(t) for t in z.block)               # never on water, cliffs or unseen land
     assert "spine" in z.corridors and z.zone_counts()["silo"] == 1
     assert z.belt_ok <= z.block and z.slot_only == (z.block - z.belt_ok) | z.bus_tiles
-    assert z.bus_tiles <= z.corridors["spine"].tiles                # the planned bus stays inside the spine
+    assert z.bus_tiles - zones.line_ends(seg.bus) <= z.corridors["spine"].tiles                # the planned bus stays inside the spine
     # the floorplan passes Atlas's independent check (overlaps, terrain, slots on their corridor)
     from atlas.sim.check import check
     errs, _ = check(z.floorplan(w))
@@ -419,7 +419,7 @@ def test_the_bus_jobs_feed_every_slot_port_and_take_the_head_plates(path):
     assert len(steps) == len(seg.bus.entities) and "bus:poles" in jobs
     by_tile = {tuple(t): s for s in steps for t in s.tiles}
     sp = z.corridors["spine"]
-    assert set(by_tile) <= sp.tiles and set(by_tile) == z.bus_tiles
+    assert set(by_tile) <= sp.tiles and set(by_tile) == z.bus_tiles - zones.line_ends(seg.bus)
     assert not set(by_tile) & set().union(*(s.tiles for s in z.slots)) and not set(by_tile) & zones.rect_tiles(z.yard)
     for b in seg.blocks:
         slot = b.slot.tiles

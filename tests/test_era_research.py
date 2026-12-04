@@ -124,6 +124,11 @@ def test_filler_research_gives_way_to_the_roadmap_once_a_road_tech_is_ready(monk
     assert crew.research_road_check() == "advanced-circuit"
     assert asked[-1] == {"type": "research", "technologies": ["advanced-circuit", pick], "mode": "replace"}
     assert crew._filler_research is None and any("back on the roadmap" in m for m in logged)
+    # two fillers queued: the first in hand gives way too, and what was ordered stays queued
+    crew._filler_research, crew._road_checked = "another", -1e9
+    crew.w.research = {"current": pick, "queue": [pick, "another", "low-density-structure"]}
+    assert crew.research_road_check() == "advanced-circuit"
+    assert asked[-1]["technologies"] == ["advanced-circuit", "another", "low-density-structure", pick]
 
 
 def test_ordered_research_is_never_switched():

@@ -461,6 +461,13 @@ def fuel_alerts(crew) -> list[dict]:
                                 "what": what + "; its coal belt gives too little and no source reaches it: fed by hand",
                                 "fix": {"do": "feed", "site": s.id, "item": "coal", "count": min(200, 40 * dry)}})
                 continue
+            if getattr(crew, "_spare", lambda item: [])("coal"):
+                # coal waits unused in other mines: no new one for a few cold furnaces (stream run 1204, minute 204: two
+                # of 52 were dry, and the crew walked 270 tiles to build a coal mine no belt reaches)
+                out.append({"level": "urgent", "key": f"fuel-site-{s.id}",
+                            "what": what + "; its coal belt runs empty while other coal mines stand full: fed by hand",
+                            "fix": {"do": "feed", "site": s.id, "item": "coal", "count": min(200, 40 * dry)}})
+                continue
             out.append({"level": "urgent", "key": f"fuel-dry-{s.id}",
                         "what": what + "; its coal belt is linked but runs empty: the coal chest it starts from needs "
                                        "more drills", "fix": coal_fix(crew, 1.4 * max(dry, furnaces))})

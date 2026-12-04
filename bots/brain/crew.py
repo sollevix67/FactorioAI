@@ -3582,6 +3582,8 @@ class Crew:
             # filler: off the roadmap's targets, only so the labs work; research_road_check switches back to the
             # road the moment a roadmap tech can be researched
             self.__dict__["_filler_research"] = pick if pick not in order else None
+            if pick not in order:
+                self.__dict__.setdefault("_fillers", set()).add(pick)
             return pick
         return None
 
@@ -3601,6 +3603,11 @@ class Crew:
         the overseer or a planner ordered is never filler, so it is left alone. Run 20261130-150303: the labs spent
         their packs on concrete and electric-energy-distribution while the road to blue science waited."""
         filler = self.__dict__.get("_filler_research")
+        fillers = self.__dict__.setdefault("_fillers", set())
+        if (self.w.research or {}).get("current") in fillers:
+            # two fillers queued at once: only the last was remembered, and concrete and electric-energy-distribution
+            # held the labs for 15 minutes while plastics waited behind them (run 20261204-125903, minute 178)
+            filler = self._filler_research = self.w.research["current"]
         now = self._minute()
         if now - self.__dict__.get("_road_checked", -1e9) < self.ROAD_CHECK_MIN:
             return None
@@ -3621,7 +3628,9 @@ class Crew:
         road = self.auto_research(road_only=True)
         if not road:
             return None
-        r = self.w.act({"type": "research", "technologies": [road, filler], "mode": "replace"})
+        rest = [t for t in (self.w.research.get("queue") or ()) if t not in (road, filler)]
+        r = self.w.act({"type": "research", "mode": "replace", "technologies": list(dict.fromkeys(
+            [road, *(t for t in rest if t not in fillers), filler, *rest]))})      # what was ordered stays queued
         if not r.get("ok"):
             return None
         self.w.research = r.get("data") or {"current": road}
@@ -6281,6 +6290,11 @@ class Crew:
         # belts whose source came down get the first spare source (the replacement, usually) fed in, whatever
         # their ports book: a port that books nothing still gets nothing from a removed mine
         roots = [r for r in self.gone_roots() if not self.spliced(r) and r not in roots] + roots
+        # the floorplan's bus first. Stream run 1204, minute 176: the replaced mine's iron went to an old gear factory
+        # that filled a chest with 3,000 gears, and red science on the bus fell from 24 to 7 a minute
+        bus = {s.id for s in self.base.sites if s.kind == "bus"}
+        roots.sort(key=lambda r: not any(ln.get("to_site") in bus and tuple(ln["source"]) == tuple(r)
+                                         for ln in self.links))
         for root in roots:
             item = self._item_of_root(root)
             if item is None:
