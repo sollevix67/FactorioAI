@@ -313,3 +313,21 @@ def test_reserving_oil_after_the_era_one_bus_is_laid_moves_no_laid_piece():
     assert not seg_b.__dict__.get("oil_terms")                 # era 1 takes no plastic: no oil terminals
     oil_tiles = set().union(*(c.tiles for c in z1.corridors.values() if c.kind == "oil"))
     assert not {(int(p[1]), int(p[2])) for p in laid} & oil_tiles
+
+
+def test_an_oil_stub_the_spine_closes_in_is_no_plan():
+    """Map 757466790: the spine turned round the stub, so no crude line from any field ever reached the oil slots."""
+    from types import SimpleNamespace
+    from atlas.layout.ledger import rect
+    from brain import zones
+    ground = rect(0, 0, 100, 100)
+    stub = rect(45, 45, 10, 10)
+    ring = rect(30, 30, 40, 40) - rect(33, 33, 34, 34)
+
+    def plan(spine):
+        led = SimpleNamespace(fits=lambda sq: all(t in ground and t not in spine and t not in stub for t in sq))
+        return SimpleNamespace(ledger=led, scan=SimpleNamespace(seen=ground), slots=[], corridors={
+            "spine": SimpleNamespace(kind="spine", tiles=spine), "oil": SimpleNamespace(kind="oil", tiles=stub)})
+    assert not zones.stub_open(plan(ring))
+    assert zones.stub_open(plan(ring - rect(30, 48, 3, 4)))        # a way out as wide as the crude line
+    assert not zones.stub_open(plan(ring - rect(30, 48, 3, 2)))

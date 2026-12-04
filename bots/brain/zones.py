@@ -532,6 +532,36 @@ def place_oil_stub(fp, want: int, after: int = 0) -> list:
     return []
 
 
+def stub_open(fp) -> bool:
+    """Can a crude line leave the oil stub: is there open ground from its side to past everything the floorplan takes
+    (or to land not seen yet)? Map 757466790: the spine turned twice round the stub, the pocket between held 2000
+    tiles, and no crude line from any field ever fitted."""
+    from atlas.layout.ledger import rect
+    stub = set().union(*(c.tiles for c in fp.corridors.values() if c.kind == "oil")) if fp.corridors else set()
+    if not stub:
+        return True
+    taken = stub.union(*(c.tiles for c in fp.corridors.values()), *(s.tiles for s in fp.slots))
+    x0, x1 = min(t[0] for t in taken) - 4, max(t[0] for t in taken) + 4
+    y0, y1 = min(t[1] for t in taken) - 4, max(t[1] for t in taken) + 4
+    w, led, seen = OIL_LINE_W, fp.ledger, fp.scan.seen
+    todo = [(x + dx, y + dy) for x, y in stub for dx, dy in ((-w, 0), (1, 0), (0, -w), (0, 1))]
+    done = set(todo)
+    while todo:
+        t = todo.pop()
+        if not led.fits(rect(t[0], t[1], w, w)):
+            if t not in seen and t not in taken:
+                return True
+            continue
+        if not (x0 < t[0] < x1 and y0 < t[1] < y1):
+            return True
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            q = (t[0] + dx, t[1] + dy)
+            if q not in done:
+                done.add(q)
+                todo.append(q)
+    return False
+
+
 # ==================================================================== the floorplan, out of the start yard
 def _base_ledger(scan_p):
     """A ledger with every basic ore tile (and FIELD_MARGIN round it) claimed: the spine and slots keep off all
@@ -1026,6 +1056,7 @@ class Zones:
             era = PLAN_LADDER[k]
             for w2 in (want, {**want, "reserve": SPARE_SLOTS}):
                 cands = plan_floor(snap["scan"], snap["yard"], blocked, w2, snap["centre"], ranked=True)
+                cands = [c for c in cands if stub_open(c)] or cands      # a crude line has to reach the oil slots
                 for got in cands[:VERIFY_TRIES]:
                     short = set(got.metrics.get("short") or {}) - {"reserve"}
                     if short:
