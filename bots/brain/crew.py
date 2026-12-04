@@ -3479,9 +3479,20 @@ class Crew:
         # research() decides: automate the packs it lacks, or (only when that is cheap or impossible) hand-feed
         return self.research(tech, wait=False)
 
-    def auto_research(self, exclude: set = frozenset(), road_only: bool = False) -> str | None:
+    def _pack_flows(self, pack: str) -> bool:
+        """Does this pack really come: made now, or its factory stands full of it? A blue factory that made 2 packs
+        in an hour had the labs wait on a blue tech while red and green backed up (eval steady-bus-20, 828074920)."""
+        items = (getattr(self.w, "stats", None) or {}).get("items")
+        if not items:                                  # no production statistics read yet: nothing says it does not
+            return True
+        return float((items.get(pack) or {}).get("made_per_min") or 0) >= 1.0 or any(
+            (s.health or {}).get("full_output") for s in self.base.sites
+            if s.kind in ("factory", "workshop") and (s.params or {}).get("item") == pack)
+
+    def auto_research(self, exclude: set = frozenset(), road_only: bool = False, look: bool = False) -> str | None:
         """Labs must never sit idle: queue the next technology toward the level's milestones that the packs we
-        can supply allow, else the cheapest one they allow (`exclude`: already queued)."""
+        can supply allow, else the cheapest one they allow (`exclude`: already queued). `look`: only name the one
+        the packs that flow now allow."""
         if not self.base.of("labs"):
             return None
         # packs our own factories make: in chests (the foreman carries those to the labs without being asked), or
@@ -3496,6 +3507,9 @@ class Crew:
         stats = (getattr(self.w, "stats", None) or {}).get("items")
         if stats:
             made = {p for p in made if (stats.get(p) or {}).get("made", 0) > 0}
+        some = made                                    # ... the ones that flow first, a trickle only if they allow none
+        if stats:
+            made = {p for p in made if self._pack_flows(p)}
         # only the floorplan era's road while its science is not automated (era_research; run 4f7178 spent the
         # packs on modules, battery and concrete while blue waited)
         from .era_research import hold
@@ -3539,6 +3553,11 @@ class Crew:
             # switches back the moment a roadmap tech can be researched
             held = None
             pick = next((t for t in FILLER_FIRST if ready(t)), None)
+        if look:
+            return pick
+        if pick is None and made != some:
+            made = some
+            pick = choose()
         if pick is None:
             return None
         r = self.w.act({"type": "research", "technologies": [pick], "mode": "append"})
@@ -3558,12 +3577,12 @@ class Crew:
         the overseer or a planner ordered is never filler, so it is left alone. Run 20261130-150303: the labs spent
         their packs on concrete and electric-energy-distribution while the road to blue science waited."""
         filler = self.__dict__.get("_filler_research")
-        if not filler:
-            return None
         now = self._minute()
         if now - self.__dict__.get("_road_checked", -1e9) < self.ROAD_CHECK_MIN:
             return None
         self._road_checked = now
+        if not filler:
+            return self._research_past_dry_pack()
         if (self.w.research or {}).get("current") != filler or filler in self.kn.researched:
             self._filler_research = None              # done, or something else took the labs
             return None
@@ -3578,6 +3597,25 @@ class Crew:
         self.log(f"[crew] research back on the roadmap: {road} now ({filler} was filler for idle labs; its progress "
                  "is kept)")
         return road
+
+    def _research_past_dry_pack(self) -> str | None:
+        """The labs stand on a tech whose pack does not come: one the packs that flow allow goes first (the game
+        keeps the progress, and the road takes over again once the pack flows). Else red and green back up."""
+        cur = (self.w.research or {}).get("current")
+        dry = [i["name"] for i in (self.kn.techs.get(cur) or {}).get("unit_ingredients", [])
+               if not self._pack_flows(i["name"])]
+        if not dry or not self.research_stall():
+            return None
+        pick = self.auto_research(exclude={cur}, look=True)
+        if not pick:
+            return None
+        r = self.w.act({"type": "research", "technologies": [pick, cur], "mode": "replace"})
+        if not r.get("ok"):
+            return None
+        self.w.research = r.get("data") or {"current": pick}
+        self._filler_research = pick
+        self.log(f"[crew] research {pick} first: {cur} waits for {', '.join(dry)}, which does not come")
+        return pick
 
     def design(self, goal: dict) -> str:
         """Preview a chiplet without building it: does it fit here, what does it cost, what must be unlocked."""

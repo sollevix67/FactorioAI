@@ -131,3 +131,22 @@ def test_ordered_research_is_never_switched():
     crew._minute = lambda: 100.0
     crew.w.research = {"current": "battery"}                                  # ordered, not filler
     assert crew.research_road_check() is None and not asked
+
+
+def test_labs_do_not_stand_on_a_tech_whose_pack_does_not_come(monkeypatch):
+    """Eval steady-bus-20: 2 blue packs made, the labs waited on a blue tech and red and green backed up."""
+    import brain.era_research as er
+    monkeypatch.setattr(er, "furnaces_short", lambda crew: False)
+    crew, asked, logged = _crew(made=(RED, GREEN, BLUE))
+    crew.w.stats = {"items": {RED: {"made": 500, "made_per_min": 0}, GREEN: {"made": 300, "made_per_min": 9},
+                              BLUE: {"made": 2, "made_per_min": 0.1}}}
+    crew.base.add(Site("factory", {"item": RED}, (20, 0), health={"full_output": 8}))
+    crew.kn.researched |= {"chemical-science-pack"}
+    crew.w.research = {"current": "production-science-pack", "progress": 0.02}
+    crew._progress, now = None, [100.0]
+    crew._minute, crew.w.now_tick = (lambda: now[0]), (lambda: int(now[0] * 3600))
+    assert crew.research_road_check() is None and not asked                     # just started: no stall yet
+    now[0] = 108.0
+    pick = crew.research_road_check()
+    assert pick and BLUE not in {i["name"] for i in crew.kn.techs[pick]["unit_ingredients"]}
+    assert asked[-1]["technologies"] == [pick, "production-science-pack"]
