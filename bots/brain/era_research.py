@@ -16,7 +16,8 @@ nothing is held. Research the crew needs to unlock a kit it is building (crew.un
 
 from __future__ import annotations
 
-ESSENTIAL_TECHS = ("logistics-2", "electric-mining-drill", "steel-processing")
+ESSENTIAL_TECHS = ("logistics-2", "electric-mining-drill", "steel-processing",
+                   "research-speed-1", "research-speed-2", "research-speed-3")
 FURNACE_TECH = "advanced-material-processing"      # steel furnaces: twice the plates a column, when plates are short
 SHORT_PLATES = ("iron-plate", "copper-plate", "steel-plate", "stone-brick")
 

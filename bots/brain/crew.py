@@ -47,6 +47,7 @@ ELECTRIC_TECH = "advanced-material-processing-2"    # electric furnaces: researc
 # alone never goes off the road while green is still coming (test_overseer: idle labs never spend packs off it)
 FILLER_FIRST = ("mining-productivity-1", "research-speed-1", "inserter-capacity-bonus-1", "toolbelt",
                 "research-speed-2", "inserter-capacity-bonus-2", "logistics-2", "bulk-inserter")
+LAB_TECHS = ("research-speed-1", "research-speed-2", "research-speed-3")
 MEDIUM_POLE = "medium-electric-pole"
 POLES = (POLE, MEDIUM_POLE)
 LONG_LINE = 40               # tiles: a bridge this long uses medium poles once they can be made
@@ -3543,6 +3544,10 @@ class Crew:
         # milestone path alone never picks it)
         if ELECTRIC_TECH in self.kn.techs and "chemical-science-pack" in made:
             order = [ELECTRIC_TECH] + order
+        # blue-tier techs take 30 to 60 s a pack: eight labs do 10 a minute, and red and green stood full behind them
+        # (evals purple-5 and -6, minute 350 on). Faster labs come first from then on
+        if "chemical-science-pack" in self.kn.researched:
+            order = [t for t in LAB_TECHS if t in self.kn.techs] + order
         def choose() -> str | None:
             pick = next((t for t in order if ready(t)), None)
             if pick is None:

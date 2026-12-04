@@ -163,7 +163,7 @@ def test_labs_never_idle_when_the_rocket_road_has_nothing_the_packs_allow():
     road = set(kn.tech_path("rocket-silo"))
     red_green = {"automation-science-pack", "logistic-science-pack"}
     done = [t for t, d in kn.techs.items() if t in road and {i["name"] for i in d.get("unit_ingredients", [])} <= red_green]
-    kn.learn_research(done)
+    kn.learn_research(done + ["research-speed-1", "research-speed-2"])       # (faster labs are on the road)
     crew = Crew(StubWorld(kn), log=lambda *a: None)
     crew.w.act = lambda a: {"ok": True, "data": {"current": a["technologies"][0]}}
     crew.base.add(Site("labs", {"count": 2}, (0, 0)))
