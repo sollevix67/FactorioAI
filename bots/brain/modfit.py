@@ -71,7 +71,8 @@ def _can_have(crew, item: str, need: int) -> bool:
         return float((items.get("advanced-circuit") or {}).get("made_per_min") or 0) > 0
     # with a floorplan the circuits run on the bus, where no hand reaches them: stream 1204 asked for modules ten times,
     # failed each time on "cannot hand-craft plastic-bar", and the strategist built a plastic workshop for it
-    return any(crew.w.inventory.get(i, 0) + crew.stored(i) >= n for i, n in ((item, 4), ("advanced-circuit", 20)))
+    # (... and productivity-module-2 takes processing units, not only advanced circuits)
+    return crew.can_obtain(item, 4)
 
 
 def alerts(crew) -> list[dict]:
