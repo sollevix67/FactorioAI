@@ -120,7 +120,7 @@ def test_a_head_routed_field_with_no_room_by_the_head_is_placed_as_before(monkey
     why, at = c.outpost_probe(p, (300, 5), (299, 5), set(), 4)
     assert why is None and at is not None
     assert "column_near" not in p and "for_head" not in p and "head_auto" not in p
-    assert math.dist(at, (50, 60)) > 20                 # beside the field, as before
+    assert 20 < math.dist(at, (50, 60)) < 120           # the nearest ground there is
     # the head's own field (head_plates_goal) keeps its head: the nearest spot find_spot gives there
     p = {"resource": "iron-ore", "count": 4, "column_near": [50, 60], "for_head": "iron-plate"}
     why, at = c.outpost_probe(p, (300, 5), (299, 5), set(), 4)

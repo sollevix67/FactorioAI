@@ -1465,11 +1465,14 @@ class Crew:
             if why is None or not p.get("head_auto"):
                 return why, at
             self.log(f"[crew] outpost probe: no column beside the bus head ({why}): placed as before")
+            near = list(p["column_near"])
             for k in ("column_near", "for_head", "head_auto"):
                 p.pop(k, None)
+            return self._probe_column(p, head, start, taken, drills, near=near)
         return self._probe_column(p, head, start, taken, drills)
 
-    def _probe_column(self, p: dict, head: tuple, start: tuple, taken: set, drills: int, at_head: bool = False):
+    def _probe_column(self, p: dict, head: tuple, start: tuple, taken: set, drills: int, at_head: bool = False,
+                      near: list | None = None):
         """outpost_probe for a column of its own: (why not or None, its spot or None). `at_head`: beside the bus
         head port at p["column_near"], spots whose foot is within zones.HEAD_COLUMN_REACH of it first; a field
         routed there on its own (head_auto) takes no other spot."""
@@ -1477,7 +1480,7 @@ class Crew:
         r = p["resource"]
         # stream 1204: 20 game minutes of walking between a far patch and home, for no route, and again 7 minutes later
         failed, now = self.__dict__.setdefault("no_trunk", {}), self._minute()
-        failed_key = (r, round(start[0] / 8), round(start[1] / 8), at_head)
+        failed_key = (r, round(start[0] / 8), round(start[1] / 8), at_head, near is not None)
         if failed_key in failed and now - failed[failed_key][0] < NO_TRUNK_MIN:
             return failed[failed_key][1] + " (checked a while ago)", None
         walked = self.__dict__.setdefault("ground_seen", [])
@@ -1494,6 +1497,10 @@ class Crew:
         if p.get("near_base") or ((p.get("field") or math.dist(head, home) <= outposts.FIELD_SMELT_MAX)
                                   and into == "furnace"):
             cp["near"] = list(head)
+        elif near is not None:
+            # around the bus head, not the base's middle: stream 1204's far copper field was to smelt on the base's far
+            # side, where no belt gets to
+            cp["near"] = near
         spots: list = []
         if at_head:                                        # the bus head's field: its column by the head
             cp["near"] = cp["toward"] = list(p["column_near"])
