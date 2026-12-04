@@ -110,6 +110,9 @@ def ore_alerts(crew) -> list[dict]:
             what = (f"{r}: {why} for a new mine; site {o['fix']['site']} still grows by {o['fix']['count']} drills "
                     "where it stands")
         soon = _ore_soon(crew, r, o)
+        if not soon and not o["room_for_more"] and o["fix"].get("do") == "build" and (
+                o.get("minutes_left") or 1e9) >= ORE_SOON_MIN and _stranded(crew, r):
+            continue                                  # the mines we have stand full: a far patch brings nothing
         out.append({"level": "urgent" if soon else "warn", "key": f"ore-soon-{r}" if soon else f"ore-{r}",
                     "what": what + (f" ({soon}: queued now, the base must not wait for it)" if soon else ""),
                     "fix": o["fix"]})

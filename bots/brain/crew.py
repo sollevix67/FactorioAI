@@ -3663,8 +3663,9 @@ class Crew:
         from .supply import shortfalls, supply_goal
         if "electric-mining-drill" in self.kn.unlocked and self.base.powered_poles():
             sized = [g for g in (supply_goal(self, item, gap) for item, gap in shortfalls(self)) if g]
-            if sized:
-                return sized[:2]
+            if sized:                                 # (ore whose mines stand full already: more drills bring nothing)
+                from .assess import _stranded
+                return [g for g in sized if not _stranded(self, g.get("resource"))][:2]
         rate = lambda p: self.w.rate(p) or 0.0
         scarce = min(("iron-plate", "copper-plate"), key=rate)
         ore = PLATES[scarce]

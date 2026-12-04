@@ -139,6 +139,21 @@ def test_the_order_check_queues_the_front_block_into_its_own_slot_once():
     assert zones.feeder_check(crew, z, 500.0) == ""                       # no feeders out of turn
 
 
+def test_a_front_step_stuck_in_the_close_out_goes_next():
+    """Map 828074920: the engine factory, blue science's next step, sat in the close-out queue while far ore fields
+    and repairs went first."""
+    from brain import zones
+    from brain.modules import Base
+    scan, w, z, seg = fresh_zones()
+    crew = _crew(z, Base())
+    crew.closeout_queue = [{"do": "build", "module": "factory", "item": "iron-gear-wheel", "per_minute": 2,
+                            "reflex": "close-out: tier 5"}]
+    crew.urgent[:] = [{"do": "link"}]
+    assert "moved up" in zones.order_check(crew, z, 50.0)
+    assert crew.closeout_queue == [] and crew.urgent[0]["item"] == "iron-gear-wheel"
+    assert crew.urgent[0]["per_minute"] > 2
+
+
 def test_a_front_step_waiting_on_research_asks_for_that_research():
     from brain import build_order, zones
     from brain.modules import Base

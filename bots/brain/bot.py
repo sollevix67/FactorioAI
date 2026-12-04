@@ -37,7 +37,7 @@ from .knowledge import Knowledge  # noqa: E402
 from .modules import MODULES  # noqa: E402
 from .nodes import consumer_block, drop_done_copies, note_failure  # noqa: E402
 from .overseer import carry_over, drop_forbidden, forbidden, note_dropped, same_target  # noqa: E402
-from . import persist, upkeep  # noqa: E402
+from . import persist, upkeep, zones  # noqa: E402
 from .telemetry import Telemetry  # noqa: E402
 from .watchdog import Watchdog  # noqa: E402
 from .world import BuildError, FreeWorld, Preempted  # noqa: E402
@@ -411,6 +411,8 @@ def play(run: Run, client: ArenaClient, task: dict, strategist=None, log=print, 
                 goals = crew.plan_queue
             # the supervisor's fixes, then the close-out (the planned trip back before the next tier), then the
             # plan; but the plan never waits more than upkeep.PLAN_STARVE_MIN behind the other two (aging)
+            crew.plan_queue = goals
+            zones.order_now(crew)
             goal, source, waited = upkeep.next_goal(crew, goals, world.now_tick())
             urgent, aged = source == "urgent", source == "aged"
             if aged:

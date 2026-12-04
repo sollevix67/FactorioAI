@@ -3126,35 +3126,48 @@ def order_check(crew, z, now: float) -> str:
     if not goals:
         return ""
     moved = [g for g in goals if _promote(crew, g)]
-    ok = [g for g in goals if g not in moved and _propose(crew, g)]
+    ok = [g for g in goals if g not in moved and _propose_front(crew, g)]
     if ok or moved:
         asked[f["key"]] = now
-        return f"zones: build order step {f['n']} ({f['key']}) " + ("moved up from the plan queue" if moved else "queued")
+        return f"zones: build order step {f['n']} ({f['key']}) " + ("moved up in the queue" if moved else "queued")
     return ""
 
 
+def order_now(crew) -> None:
+    """The build order's front step, asked for before each goal is picked too: a long job that builds nothing (10
+    modules, 13 minutes) left it unasked until the next build."""
+    z = getattr(crew, "zones", None)
+    if ENABLED and z is not None:
+        _safe(crew, "build order", order_check, crew, z, crew._minute())
+
+
 def _promote(crew, goal: dict) -> bool:
-    """The build order's step is in the plan queue already (a decider asked for the same thing): it moves to the
-    urgent queue, so it goes next and does not wait behind every fix. Run 20261201-132334: the labs (step 3) sat in
+    """The build order's step is in the plan or the close-out queue already (someone asked for the same thing): it
+    moves to the urgent queue, so it goes next and does not wait behind every fix. Eval steady-bus-11, map 828074920:
+    the engine factory, blue science's next step, sat in the close-out queue while far ore fields went first. Run 20261201-132334: the labs (step 3) sat in
     the plan queue as the strategist's research_station goal from minute 126 to 223 while urgent fixes ran, and the
     zones' own proposal of them merged into it and stayed there."""
     try:
         from .agenda import _target
     except Exception:  # noqa: BLE001
         return False
-    plan = getattr(crew, "plan_queue", None)
     urgent = getattr(crew, "urgent", None)
-    if not plan or urgent is None:
+    if urgent is None:
         return False
     t = _target(goal)
-    i = next((k for k, g in enumerate(plan) if _target(g) == t), None)
-    if i is None:
+    q, i = next(((q, k) for q in (getattr(crew, "plan_queue", None) or [], getattr(crew, "closeout_queue", None) or [])
+                 for k, g in enumerate(q) if _target(g) == t), (None, None))
+    if q is None:
         return False
-    g = plan.pop(i)
+    g = q.pop(i)
+    rates = [float(x["per_minute"]) for x in (g, goal) if x.get("per_minute")]
+    if rates:
+        g = {**g, "per_minute": max(rates)}
     reflex = str(goal.get("reflex") or "")
     if reflex and reflex not in str(g.get("reflex") or ""):
         g = {**g, "reflex": (str(g.get("reflex")) + "; " if g.get("reflex") else "") + reflex}
-    urgent.append(g)
+    from .overseer import rules_end
+    urgent.insert(rules_end(urgent), g)
     return True
 
 
