@@ -147,3 +147,23 @@ def test_a_short_steel_head_port_gets_a_column_sized_to_the_gap_every_time_it_ru
     assert not [g for g in crew.urgent if g.get("module") == "smelter_column"]       # once a HEAD_ASK_MIN
     goal = zones.input_goal("sulfur", 12, "why")
     assert goal["module"] == "workshop" and goal["per_minute"] == 12.0
+
+
+def test_the_heads_spots_for_later_eras_are_kept_free_from_the_start():
+    """Map 315719412: a copper trunk lay over the coal port's tile half an hour before the oil block needed it."""
+    scan, w, z, seg = fresh_zones()
+    crew = bus_crew(z, Base())
+    site, _pt = _head(crew, z, seg)
+    mouths = zones.head_mouths(z.corridors["spine"])
+    assert len(mouths) >= 4 * len(site.params["ports"]) and mouths <= set(crew.w.keepout)
+    assert all({tuple(pt["end"]), tuple(pt["approach"])} <= mouths for pt in site.params["ports"])
+
+
+def test_a_bus_goal_of_an_older_plan_lays_the_live_bus():
+    """Run 463620: "bus segment 3", queued before segment 5 took over, made a second bus site with ports of its own."""
+    scan, w, z, seg = fresh_zones()
+    crew = bus_crew(z, Base())
+    site, _pt = _head(crew, z, seg)
+    z.opened[0] = {"built": {}}
+    zones.run_bus_goal(crew, {"do": "bus", "segment": 0})
+    assert [s.id for s in crew.base.of("bus")] == [site.id]

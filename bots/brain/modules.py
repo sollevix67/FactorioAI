@@ -2546,12 +2546,11 @@ class ElectricMine(Module):
                     break
         return best
 
-    def build(self, w, base, p):
+    def find(self, w, base, p) -> tuple:
+        """Where the row goes: (patch centre, layout, electric furnaces, fuel belt, its units, its coal strip). Raises
+        when no patch near enough has room: asked before the kit is made too (Crew._build)."""
         resource, n, into = p["resource"], self._count(p), self._into(p)
-        if not base.powered_poles():
-            raise BuildError("electric drills need power: build steam_power first")
-        patch = w.patch(resource, min_tiles=30)
-        if not patch:
+        if not w.patch(resource, min_tiles=30):
             raise BuildError(f"no {resource} patch of 30+ tiles known")
         others = sorted((q for q in w.patches if q["name"] == resource and q["tiles"] >= 30),
                         key=lambda q: math.dist((q["centre"]["x"], q["centre"]["y"]), base.centre or w.pos))
@@ -2579,47 +2578,56 @@ class ElectricMine(Module):
             if wanted and min(abs(units[0][0] - e[0]) + abs(units[0][1] - e[1]) for e in wanted) > LINK_REACH:
                 too_far.append(min(abs(units[0][0] - e[0]) + abs(units[0][1] - e[1]) for e in wanted))
                 continue
-            site = Site(self.name, {"resource": resource, "count": 0, "into": "chest" if lay == "belt" else lay}, c)
-            if elec:
-                site.params["furnace"], site.params["fuel"] = ELECTRIC_FURNACE, "electric"
             from . import belts
             strip = [t for cx, cy in units for t in self.unit(cx, cy, lay, fuel).get("belt", [])] if fuel else []
             if strip and belts.strip_blocked(w, strip) is not None:
                 continue                             # its coal strip would end against a belt and spill onto it
-            with belts.job_for(w, ["coal"], strip):          # its fuel strip ends dead: it joins no belt
-                for k, (cx, cy) in enumerate(units):
-                    self._place_unit(w, site, cx, cy, lay, fuel, elec, plate if into == "furnace" else resource)
-                    if elec or k % 2 == 0:
-                        pole = (cx + 2, cy - 2) if lay == "chest" else (cx + 2, cy - 3)
-                        if w.free({pole}):
-                            w.place("small-electric-pole", pole[0] + 0.5, pole[1] + 0.5, "north", {pole})
-                            site.poles.append(pole)
-                    site.params["count"] += 1
-            w.keepout |= set(belts.strip_ends(strip))       # no later route passes in front of its dead end
-            xs = [u[0] for u in units]
-            site.centre = (sum(xs) / len(xs) + 0.5, units[0][1] - 1.5)
-            if lay == "line":
-                site.params["line"] = self.lay_line(w, base, units, plate, electric=elec)
-            elif lay == "belt":
-                site.params["line"] = self.lay_line(w, base, units, resource, dy=2, each=self.ORE_RATE)
-                self._hand_chest(w, site)
-            if elec:
-                pass                                     # no coal input: nothing to link, nothing to refuel
-            elif fuel:                                   # the coal input: the crew belts coal into it right away
-                end, appr = self.fuel_port(*units[0])
-                site.params["ports"] = [{"item": "coal", "end": list(end), "approach": list(appr), "fuel": True,
-                                         "per_minute": round(1.4 * len(units), 1), "fed": None}]
-                site.params["fuel"] = "belt"
-                w.keepout |= {end, appr}
-            elif into == "furnace":
-                site.params["fuel"] = "hand"
-            return site
+            return c, lay, elec, fuel, units, strip
         if too_far:
             raise BuildError(f"the {resource} patches with room are {min(too_far):.0f}+ tiles from every {made} "
                              f"consumer, beyond a belt link's {LINK_REACH}: its {made} would sit in chests. Build "
                              f'{{"do": "build", "module": "outpost", "resource": "{resource}"}} (its trunk belts '
                              "the ore home to a smelting column), or the consumer beside the patch")
         raise BuildError(f"no room for a row of electric drills on the {resource} patches near the base")
+
+    def build(self, w, base, p):
+        from . import belts
+        resource, into = p["resource"], self._into(p)
+        if not base.powered_poles():
+            raise BuildError("electric drills need power: build steam_power first")
+        c, lay, elec, fuel, units, strip = self.find(w, base, p)
+        plate = {"iron-ore": "iron-plate", "copper-ore": "copper-plate", "stone": "stone-brick"}.get(resource, resource)
+        site = Site(self.name, {"resource": resource, "count": 0, "into": "chest" if lay == "belt" else lay}, c)
+        if elec:
+            site.params["furnace"], site.params["fuel"] = ELECTRIC_FURNACE, "electric"
+        with belts.job_for(w, ["coal"], strip):          # its fuel strip ends dead: it joins no belt
+            for k, (cx, cy) in enumerate(units):
+                self._place_unit(w, site, cx, cy, lay, fuel, elec, plate if into == "furnace" else resource)
+                if elec or k % 2 == 0:
+                    pole = (cx + 2, cy - 2) if lay == "chest" else (cx + 2, cy - 3)
+                    if w.free({pole}):
+                        w.place("small-electric-pole", pole[0] + 0.5, pole[1] + 0.5, "north", {pole})
+                        site.poles.append(pole)
+                site.params["count"] += 1
+        w.keepout |= set(belts.strip_ends(strip))       # no later route passes in front of its dead end
+        xs = [u[0] for u in units]
+        site.centre = (sum(xs) / len(xs) + 0.5, units[0][1] - 1.5)
+        if lay == "line":
+            site.params["line"] = self.lay_line(w, base, units, plate, electric=elec)
+        elif lay == "belt":
+            site.params["line"] = self.lay_line(w, base, units, resource, dy=2, each=self.ORE_RATE)
+            self._hand_chest(w, site)
+        if elec:
+            pass                                     # no coal input: nothing to link, nothing to refuel
+        elif fuel:                                   # the coal input: the crew belts coal into it right away
+            end, appr = self.fuel_port(*units[0])
+            site.params["ports"] = [{"item": "coal", "end": list(end), "approach": list(appr), "fuel": True,
+                                     "per_minute": round(1.4 * len(units), 1), "fed": None}]
+            site.params["fuel"] = "belt"
+            w.keepout |= {end, appr}
+        elif into == "furnace":
+            site.params["fuel"] = "hand"
+        return site
 
     def _place_unit(self, w, site, cx: int, cy: int, lay: str, fuel: bool, elec: bool, made: str,
                     fur: str = "stone-furnace") -> None:

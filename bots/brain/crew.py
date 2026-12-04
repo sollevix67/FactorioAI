@@ -2540,6 +2540,14 @@ class Crew:
                     if crude is None or not crude(exc):
                         raise
                     mod.kit(self.w, self.base, params)    # once more, with the new pumpjacks
+        if mod.name == "electric_mine":
+            # no row fits: said now, not after its power and its kit (runs 463620 and 88f1a4: 13 game minutes each time)
+            with self.w.step("design"):
+                try:
+                    mod.find(self.w, self.base, params)
+                except BuildError as exc:
+                    self._note_full(mod.name, params, exc)
+                    raise
         self._pick_furnace(mod, params)
         first = self._coal_first(mod.name, params)
         first += self._power_first(mod.name, params)
@@ -2619,11 +2627,7 @@ class Crew:
                 if mod.name == "smelter_column" and params.get("resource") == "iron-plate" \
                         and isinstance(exc, BuildError):
                     self.failed_suppliers["steel-plate"] = self._minute()
-                if (mod.name == "electric_mine" or (mod.name == "outpost" and params.get("near_base"))) \
-                        and isinstance(exc, BuildError) and \
-                        ("no room" in str(exc) or "patches with room are" in str(exc)):
-                    r = params.get("resource")
-                    self._patch_full[r] = (self._minute(), self._patch_sig(r))
+                self._note_full(mod.name, params, exc)
                 if rec:                              # what did get built stays known, so it can be removed
                     left = self.base.add(Site(f"unfinished {mod.name}", params, _centre(rec), entities=rec,
                                               built_minute=self._minute()))
@@ -2711,6 +2715,13 @@ class Crew:
             except BuildError as exc:
                 msg += f"; linking its inputs failed for now: {str(exc)[:120]}"
         return msg
+
+    def _note_full(self, module: str, params: dict, exc: Exception) -> None:
+        """A mine that found no room: its resource's patches count as full until they change (_patch_sig)."""
+        if (module == "electric_mine" or (module == "outpost" and params.get("near_base"))) \
+                and isinstance(exc, BuildError) and ("no room" in str(exc) or "patches with room are" in str(exc)):
+            r = params.get("resource")
+            self._patch_full[r] = (self._minute(), self._patch_sig(r))
 
     PLATE_ORE = {"iron-plate": "iron-ore", "copper-plate": "copper-ore"}
     INTERMEDIATE_DEPTH = 2          # feeders of feeders at most (blue science: engines, then their gears)

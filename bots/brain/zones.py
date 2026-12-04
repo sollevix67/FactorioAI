@@ -2232,22 +2232,33 @@ def head_apron(spine) -> set:
     return {r.tile(p, lat) for p in range(lo, lo + HEAD) for d in range(1, HEAD_APRON + 1) for lat in (-d, W - 1 + d)}
 
 
+def head_spots(spine, out: int = 0) -> list[tuple]:
+    """Where head terminals may stand (tiles on the spine's edge, or `out` tiles outside it): the left edge first,
+    HEAD_GAP apart, then the right edge. Era 3 brings in seven or more items and the head holds five a side."""
+    from atlas.layout.bus import TAIL, runs_of
+    r = runs_of(spine)[0]
+    per_side = max(1, (HEAD - HEAD_ROOM - TAIL - 6) // HEAD_GAP + 1)
+    return [r.tile(r.span()[0] + TAIL + 2 + HEAD_GAP * j, lat) for lat in (-out, spine.width - 1 + out)
+            for j in range(per_side)]
+
+
+def head_mouths(spine) -> set:
+    """The last two tiles of a belt into each of the head's spots: kept free for the plates (and the oil block's coal)
+    of later eras too. Map 315719412: a copper trunk was laid over the coal port's tile half an hour before the oil
+    block needed it, and no coal ever got in."""
+    return set(head_spots(spine, 1) + head_spots(spine, 2))
+
+
 # ==================================================================== designing a segment
 def _head_terminals(fp, items: list[str], rates: dict[str, float], at: dict | None = None) -> list:
     """Source terminals at the spine's head, left edge first, HEAD_GAP apart: where trunks bring plates in. An item in
     `at` keeps that tile (its line stands)."""
-    from atlas.layout.bus import TAIL, Terminal, locate, runs_of
+    from atlas.layout.bus import Terminal, locate, runs_of
     sp = fp.corridors["spine"]
     runs = runs_of(sp)
-    r = runs[0]
-    lo = r.span()[0]
     out = []
-    per_side = max(1, (HEAD - HEAD_ROOM - TAIL - 6) // HEAD_GAP + 1)
-    # the left edge first (where an old world's head terminals stand), then the right edge: era 3 brings in seven or
-    # more items and the head holds five a side. Run review: the sixth and seventh were dropped
     at = {i: (int(t[0]), int(t[1])) for i, t in (at or {}).items()}
-    free = [t for side in (0, sp.width - 1) for j in range(per_side)
-            for t in [r.tile(lo + TAIL + 2 + HEAD_GAP * j, side)] if t not in at.values()]
+    free = [t for t in head_spots(sp) if t not in at.values()]
     for item in items:
         tile = at.get(item) or (free.pop(0) if free else None)
         if tile is not None:                     # more than both edges hold: design_segment reports it
@@ -4643,6 +4654,9 @@ def update_head(crew, n: int, extra=()) -> list[str]:
     site = bus_site(crew, n)
     if site is None:
         return []
+    keepout = getattr(crew.w, "keepout", None)
+    if keepout is not None:
+        keepout |= head_mouths(z.corridors["spine"])
     laid = set(site.params.get("laid") or ())
     want = seg.demand(z.active_blocks(n, extra))
     planned = seg.demand([b for b in seg.blocks if b.ok and not b.growth])
@@ -5332,7 +5346,9 @@ def run_bus_goal(crew, goal: dict) -> str:
     if z is None or not z.is_open(n):
         import automation_bot as ab
         raise ab.BuildError(f"segment {n} is not open (zones off, or not ready yet)")
-    seg = z.segment(n)
+    if z.live() and n not in z.live():
+        n = z.live()[0]          # queued before a newer plan took the bus over: run 463620 made a second bus site for
+    seg = z.segment(n)           # the old segment, whose head ports then asked for plates of their own
     pre = [x for x in [adopt_bus(crew, n)] + rework_old(crew, n) if x]
     msg = ("; ".join(pre) + "; " if pre else "") + lay_bus(crew, n, seg.inputs_of(z.active_blocks(n)))
     after = take_up_stale(crew, n)
