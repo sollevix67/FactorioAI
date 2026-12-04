@@ -34,6 +34,7 @@ class Preempted(Exception):
     """The supervisor paused the goal in hand at a safe point (something more urgent came up); it resumes later.
     Not a BuildError: upkeep code that swallows build failures must let this through."""
 Tile = tuple[int, int]
+PICK_REACH = 0.3               # a pickup aimed this near a building takes the building, not the tree
 HAND_MINE_TICKS = 120          # mining time 1 at hand-mining speed 0.5: two seconds an ore
 
 # ---------------------------------------------------------------- crude oil a well gives
@@ -1050,7 +1051,7 @@ class FreeWorld(ab.World):
             w, h = self.kn.size(e.get("name", "")) if e.get("name") else (1, 1)
             if e.get("direction") in ("east", "west"):
                 w, h = h, w
-            if abs(ex - x) <= w / 2 and abs(ey - y) <= h / 2:
+            if abs(ex - x) <= w / 2 + PICK_REACH and abs(ey - y) <= h / 2 + PICK_REACH:
                 return e
         return None
 
@@ -1067,10 +1068,11 @@ class FreeWorld(ab.World):
             (ex, ey), e = rec
             self.entities.pop((ex, ey), None)
             try:
-                self.place(name, ex, ey, e.get("direction") or "north")
+                kind = {"belt_type": e.get("belt_type") or "input"} if name.endswith("underground-belt") else {}
+                self.place(name, ex, ey, e.get("direction") or "north", **kind)
                 self.log(f"[world] cutting a tree at ({pos[0]:.1f}, {pos[1]:.1f}) took up our {name} instead: "
                          "put back")
-            except BuildError as exc:
+            except Exception as exc:  # noqa: BLE001 - a refused request too (an underground without its type, eval purple-1)
                 self.log(f"[world] cutting a tree took up our {name} at ({ex}, {ey}) and it could not go back: "
                          f"{str(exc)[:100]}")
 

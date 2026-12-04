@@ -547,6 +547,7 @@ def burner_swap_alerts(crew) -> list[dict]:
         return []
     try:
         from .nodes import starving, swap_goal, unlinkable_full
+        from .zones import users_wait
         ports = crew.item_ports()
         hungry = starving(crew)
     except Exception:  # noqa: BLE001 - stub crews in tests
@@ -556,7 +557,7 @@ def burner_swap_alerts(crew) -> list[dict]:
     for plate in SWAP_PLATES:
         want = sum(float(pt.get("per_minute") or 0) for _, pt in ports if pt.get("item") == plate)
         made = float((items.get(plate) or {}).get("made_per_min") or 0)
-        if want <= 0 or (made >= want and plate not in hungry):
+        if want <= 0 or (plate not in hungry and (made >= want or users_wait(crew, plate) is False)):
             continue
         dead = [s for s in unlinkable_full(crew, plate) if swap_goal(s) is not None]
         # a swap whose electric drills found no room near the base lately is not asked for again (run

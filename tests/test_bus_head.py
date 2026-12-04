@@ -237,3 +237,21 @@ def test_a_head_port_takes_what_a_near_mine_has_left_when_none_covers_it():
     crew._link_port = lambda p, s, a, b: link(p, s, a, b, 0)
     port["per_minute"] = 56.2
     assert crew._part_feed(NS(id=17), port) is None and port["per_minute"] == 56.2
+
+
+def test_a_plate_is_short_only_while_the_blocks_that_take_it_wait_for_it():
+    """Eval purple-1: copper "made 190, its ports want 523" while every block was fed or full, and the crew spent 45
+    minutes on a field 320 tiles out; the upgrade blue science waited on stood last in the queue."""
+    scan, w, z, seg = fresh_zones()
+    crew = bus_crew(z, Base())
+    _head(crew, z, seg)
+    b = next(b for b in seg.blocks if b.ok and not b.growth and "iron-plate" in (b.spec.bus_in or {}))
+    site = crew.base.add(Site("factory", {"item": b.product, "segment_block": b.key}, (0, 0)))
+    assert zones.users_wait(crew, "iron-plate") is None                      # not looked at yet
+    site.census = {"assembling-machine-1": {"working": 3, "full_output": 6}}
+    assert zones.users_wait(crew, "iron-plate") is False and zones.backs_up(crew, "iron-plate", 1.0)
+    site.census = {"assembling-machine-1": {"working": 3, "item_ingredient_shortage": 2}}
+    assert zones.users_wait(crew, "iron-plate") is True
+    crew.urgent[:] = [{"do": "build", "module": "outpost"}, {"do": "upgrade", "site": site.id}]
+    zones._first_feeds(crew)
+    assert crew.urgent[0] == {"do": "upgrade", "site": site.id}

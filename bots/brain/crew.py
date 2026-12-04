@@ -1645,6 +1645,9 @@ class Crew:
         if goal.get("for_head"):
             from . import zones
             return zones.field_not_needed(self, goal["for_head"])
+        if goal.get("item") == "copper-cable" and goal.get("do") == "build":
+            from . import zones
+            return zones.cable_not_needed(self, goal)
         if goal.get("do") != "replace" or goal.get("force") or goal.get("early") or goal.get("electric"):
             return None                               # (an electric furnace swap is an upgrade, never a move)
         site = self.base.get(goal.get("site"))

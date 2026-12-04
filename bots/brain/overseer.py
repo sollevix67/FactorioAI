@@ -640,7 +640,8 @@ def short_of(crew, item: str | None) -> str | None:
         want = sum(float(pt.get("per_minute") or 0) for _, pt in crew.item_ports() if pt.get("item") == item)
         items = (getattr(crew.w, "stats", None) or {}).get("items") or {}
         made = float((items.get(item) or {}).get("made_per_min") or 0)
-        if want > 0 and made < SHORT_SHARE * want:
+        from .zones import users_wait
+        if want > 0 and made < SHORT_SHARE * want and users_wait(crew, item) is not False:
             return f"{item}: made {made:.0f}/min, its ports want {want:.0f}/min"
         from .nodes import starving
         hungry = starving(crew)

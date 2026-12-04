@@ -3079,6 +3079,10 @@ def _first_feeds(crew) -> None:
     empty = {(s.id, pt["item"]) for n in crew.zones.live() for s in [bus_site(crew, n)] if s is not None
              for pt in s.params.get("ports", []) if pt.get("item") and not pt.get("fed")}
     first = [g for g in urgent if g.get("do") == "trunk" and (g.get("site"), g.get("item")) in empty]
+    # a slot block's faster or extra machines too: minutes of work that lift the rate the whole base waits on. Eval
+    # purple-1: blue science stood at 10/min for two hours, its upgrade last in a queue of far fields
+    slots = {s.id for s in crew.base.sites if (s.params or {}).get("segment_block")}
+    first += [g for g in urgent if g.get("do") in ("upgrade", "grow") and g.get("site") in slots]
     if first:
         rest = [g for g in urgent if g not in first]
         k = rules_end(rest)
@@ -3158,6 +3162,7 @@ def order_now(crew) -> None:
     z = getattr(crew, "zones", None)
     if ENABLED and z is not None:
         _safe(crew, "build order", order_check, crew, z, crew._minute())
+        _safe(crew, "first feeds", _first_feeds, crew)
 
 
 def _promote(crew, goal: dict) -> bool:
@@ -4950,10 +4955,36 @@ def head_chain(crew, pt) -> list[dict]:
     return out
 
 
+WAIT_SHARE = 0.15         # an item is short once this share of the machines that take it stand without ingredients
+
+
+def users_wait(crew, item: str) -> bool | None:
+    """Do the slot factories that take this item off the bus stand without ingredients (last patrol's census)? None:
+    none of them looked at yet. Ports book what a block could take flat out; a full factory takes less. Eval purple-1:
+    copper "made 190, its ports want 523" while every cable machine was fed or full, and the crew spent 45 minutes on
+    a copper field 320 tiles out."""
+    z = getattr(crew, "zones", None)
+    if z is None or not hasattr(z, "live"):
+        return None
+    sites = {(s.params or {}).get("segment_block"): s for s in crew.base.sites}
+    waits = total = 0
+    for n in z.live():
+        for b in z.segment(n).blocks:
+            if item not in (getattr(b.spec, "bus_in", None) or {}) or b.key not in sites:
+                continue
+            for name, c in (getattr(sites[b.key], "census", None) or {}).items():
+                if "assembling-machine" in name:
+                    total += sum(int(v) for v in c.values())
+                    waits += sum(int(c.get(k, 0)) for k in ("item_ingredient_shortage", "no_ingredients"))
+    return waits >= WAIT_SHARE * total if total else None
+
+
 def backs_up(crew, item: str, got: float) -> bool:
     """The whole base makes well under what this one belt can bring: the plates stand on it unused, and more of them
     would too. Eval steady-bus-11, map 828074920: copper's lines stood full (35 made a minute, 244 could come), and
     the crew left for a far copper field instead of building the engines blue science waited for."""
+    if users_wait(crew, item) is False:
+        return True
     made = (((getattr(getattr(crew, "w", None), "stats", None) or {}).get("items") or {}).get(item) or {}).get("made_per_min")
     return made is not None and made < HEAD_USED * got
 
@@ -4966,6 +4997,15 @@ def field_not_needed(crew, item: str) -> str | None:
     got = head_got(crew, found[1])
     return (f"{item} stands unused on the belts to the bus head: no new field for it"
             if backs_up(crew, item, got) else None)
+
+
+def cable_not_needed(crew, goal: dict) -> str | None:
+    """Why a copper cable factory is not built after all, or None: every slot block makes its own, and nothing that
+    stands takes it by belt. Eval purple-1: two of them, queued before the blocks stood, took 20 minutes."""
+    if goal.get("module") != "factory" or goal.get("item") != "copper-cable" or not getattr(crew, "zones", None)             or not crew.zones.live() or any(pt.get("item") == "copper-cable" and not pt.get("fed")
+                                            for _, pt in crew.item_ports()):
+        return None
+    return "every block makes its own copper cable and no standing machine takes it by belt"
 
 
 def head_supply(crew, n: int, now: float | None = None) -> str:

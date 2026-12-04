@@ -59,3 +59,16 @@ def test_a_building_taken_by_a_tree_pickup_goes_straight_back():
     assert w.chop(4) == 4
     assert w.placed == [("transport-belt", -87.5, 6.5, "north")]
     assert any("put back" in line for line in w.log_lines)
+
+
+def test_an_underground_taken_by_a_tree_pickup_goes_back_with_its_type():
+    """Eval purple-1: refused without belt_type, the whole factory goal failed and the bus kept the hole."""
+    acts = _Acts(lambda p: {"ok": True, "data": {"picked_up": {"underground-belt": 1}}} if p == (-87.5625, 6.6875)
+                 else {"ok": True, "data": {"picked_up": {"wood": 4}, "cleared": "tree"}})
+    w = _world(acts)
+    w.trees = {(-88, 6): (-87.5625, 6.6875), (-91, 14): (-90.75, 14.6875)}
+    w._ours_at = lambda pos: None
+    w.entities[(-87.5, 6.5)] = {"name": "underground-belt", "x": -87.5, "y": 6.5, "direction": "west", "belt_type": "output"}
+    kinds = []
+    w.place = lambda name, x, y, d="north", tiles=(), **belt: kinds.append((name, d, belt))
+    assert w.chop(4) == 4 and kinds == [("underground-belt", "west", {"belt_type": "output"})]
