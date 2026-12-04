@@ -16,7 +16,7 @@ Progress at any point resets the ladder. Nothing here waits for a person.
 from __future__ import annotations
 
 LADDER = [(6.0, "refresh"), (10.0, "switch"), (15.0, "expand"), (22.0, "restart")]
-PROGRESS_GOALS = {"build", "replace", "remove", "connect"}
+PROGRESS_GOALS = {"build", "replace", "remove", "connect", "upgrade", "modules"}
 
 
 class Watchdog:

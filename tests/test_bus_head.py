@@ -68,6 +68,20 @@ def test_no_new_field_for_blocks_that_do_not_stand_yet():
     assert zones.head_supply(crew, 1, 200.0) == "" and not crew.urgent
 
 
+def test_plates_that_stand_unused_on_the_heads_belt_bring_no_new_field():
+    scan, w, z, seg = fresh_zones()
+    crew = bus_crew(z, Base())
+    site, pt = _head(crew, z, seg)
+    crew.urgent.clear()
+    z.head_asked = {}
+    got = 0.7 * pt["per_minute"]
+    _fed_by(crew, pt, got)
+    crew.w.stats = {"items": {"iron-plate": {"made_per_min": 0.2 * got}}}
+    assert zones.head_supply(crew, 1, 200.0) == "" and not crew.urgent
+    crew.w.stats = {"items": {"iron-plate": {"made_per_min": got}}}          # all of it is used: more helps
+    assert zones.head_supply(crew, 1, 200.0) and crew.urgent
+
+
 def test_spare_sources_that_cover_the_gap_get_a_trunk_but_no_new_field():
     scan, w, z, seg = fresh_zones()
     crew = bus_crew(z, Base())

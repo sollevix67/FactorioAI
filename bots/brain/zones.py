@@ -4309,6 +4309,7 @@ def survey(world, base, half: int = 160, step: int = 40) -> None:
 BUS_BUDGET_MIN = 30.0     # game minutes a bus goal may take (crew.GOAL_BUDGET_MIN["bus"])
 HEAD_SHORT = 0.5          # a head port's sources give less than this share of its demand: plates first
 HEAD_FULL = 0.9           # a fed head port whose belt brings less than this share of what the era takes is short
+HEAD_USED = 0.6           # ... and it is not short while less than this share of what its belt can bring is made
 HEAD_CHECK_MIN = 15.0     # game minutes between looks at what the head ports really get (after_build)
 HEAD_ASK_MIN = 30.0       # the same head input's own plates are asked again at most this often
 HEAD_DRILLS_MIN = 4       # the head's own field has at least this many drills
@@ -4889,6 +4890,14 @@ def head_chain(crew, pt) -> list[dict]:
     return out
 
 
+def backs_up(crew, item: str, got: float) -> bool:
+    """The whole base makes well under what this one belt can bring: the plates stand on it unused, and more of them
+    would too. Eval steady-bus-11, map 828074920: copper's lines stood full (35 made a minute, 244 could come), and
+    the crew left for a far copper field instead of building the engines blue science waited for."""
+    made = (((getattr(crew.w, "stats", None) or {}).get("items") or {}).get(item) or {}).get("made_per_min")
+    return made is not None and made < HEAD_USED * got
+
+
 def head_supply(crew, n: int, now: float | None = None) -> str:
     """Plates into the head. Every head port, fed or not, is weighed by what its belt really brings (head_got)
     against what the blocks that stand take; one short of HEAD_FULL gets, sized to what the era takes (head_want):
@@ -4914,7 +4923,7 @@ def head_supply(crew, n: int, now: float | None = None) -> str:
             got = want if pt.get("fed") else 0.0
         # only blocks that stand eat plates: more comes as they go up. Eval steady-bus-3, map 828074920: four more
         # fields (40 game minutes) for blocks not built yet, while the plates backed up and green science waited
-        if pt.get("fed") and got >= HEAD_FULL * float(pt.get("per_minute") or want):
+        if pt.get("fed") and (got >= HEAD_FULL * float(pt.get("per_minute") or want) or backs_up(crew, item, got)):
             continue
         try:
             short = want - got - head_pending(crew, item)       # a head column on its way fills part of it
