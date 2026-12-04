@@ -2544,7 +2544,7 @@ class Crew:
             # no row fits: said now, not after its power and its kit (runs 463620 and 88f1a4: 13 game minutes each time)
             with self.w.step("design"):
                 try:
-                    mod.find(self.w, self.base, params)
+                    mod.find(self.w, self.base, params, kit=False)
                 except BuildError as exc:
                     self._note_full(mod.name, params, exc)
                     raise

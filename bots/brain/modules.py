@@ -2546,9 +2546,10 @@ class ElectricMine(Module):
                     break
         return best
 
-    def find(self, w, base, p) -> tuple:
+    def find(self, w, base, p, kit: bool = True) -> tuple:
         """Where the row goes: (patch centre, layout, electric furnaces, fuel belt, its units, its coal strip). Raises
-        when no patch near enough has room: asked before the kit is made too (Crew._build)."""
+        when no patch near enough has room: asked before the kit is made too (Crew._build, `kit` False: the row will
+        have its coal belt by then)."""
         resource, n, into = p["resource"], self._count(p), self._into(p)
         if not w.patch(resource, min_tiles=30):
             raise BuildError(f"no {resource} patch of 30+ tiles known")
@@ -2571,7 +2572,7 @@ class ElectricMine(Module):
             lay = self.layout(w, p)
             elec = lay in ("furnace", "line") and self.furnace(w, p) == ELECTRIC_FURNACE
             fuel = lay in ("furnace", "line") and not elec and self.fuel_belt(w) \
-                and w.inventory.get("long-handed-inserter", 0) >= 1
+                and (not kit or w.inventory.get("long-handed-inserter", 0) >= 1)
             units = self._rows(w, resource, n, lay, base.centre or c, fuel, elec)
             if not units:
                 continue
