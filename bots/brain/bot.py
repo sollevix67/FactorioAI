@@ -328,6 +328,7 @@ def play(run: Run, client: ArenaClient, task: dict, strategist=None, log=print, 
                 tel.event("ai_off", spent=day.total, cap=day.cap)
                 crew.foreman.note(f"the day's AI budget (${day.cap:.0f}) is spent: playing on rules")
 
+        day_check()                                 # (before the first plan: each restart past the cap still paid for one)
         pending = ask("first plan" if resume_from is None else "resumed from a save: check the plan still fits")
         if saves_dir is not None:
             tel.set(saves=persist.index(saves_dir)[-12:])
