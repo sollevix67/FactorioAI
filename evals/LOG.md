@@ -8,6 +8,23 @@ One entry per change that was measured, newest first. Each entry gives:
 
 Keep entries short; the numbers are in results.jsonl.
 
+## 2026-12-04 (afternoon): blue science from a clean save, no help (labels `final-oil` to `final-oil-4`, `steady-final`)
+
+`steady-oilcheck828` (828074920, minute 224, red and green only) went to machine-made blue science by itself: oil block at
+265, coal to it at 268, blue factory at 307, 80 blue packs by 313. Three bugs stopped it before (commit aa3394d):
+- The oil block's water pipe ran past a new steam engine and filled with steam: no sulfur.
+- Each new block was queued ahead of the coal trunk to the oil block. 40 minutes later its way in was built over.
+- No single near mine had the 56 coal a minute asked for, so the only trunk tried came from 400 tiles away. The head
+  port now takes what a near mine has left (46).
+
+Ignore the rows `final-oil` to `-3`, `final-coal*` (stopped on purpose), and `steady-final`'s two boots (`no_start`: the
+arena's daily limit of fresh games for the test checkout).
+
+**Ladder `steady-final` against `baseline-1201`: worse somewhere.** Same pass rate everywhere, but on green-to-plastic's
+three old-bus saves science stood still longer (209 against 197, 130 against 57, 149 against 135 minutes). Not looked into.
+**Decision (the user, 13:30):** the code goes on the stream on a new world anyway (branch `stream-1204`) and is fixed while
+it plays. `main` stays on the old code until `compare` says no worse.
+
 ## 2026-12-04: one steady bus, and the first automated blue science (labels `steady-bus` to `steady-bus-25`)
 
 **What changed.** A new world's bus is planned once for eras 1 to 3 and every line keeps its lane. An era change adds
