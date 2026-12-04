@@ -122,6 +122,7 @@ SPARES_CAP = 3             # more than this many times a spare part on hand goes
                            # carried 800 underground belts and still crafted more)
 FINE = ("working", "normal", "waiting_for_space_in_destination")   # health that needs nobody
 SCARCE_FUEL = 40           # below this much fuel on hand, coal goes to coal mines and power first
+NO_TRUNK_MIN = 120.0      # a far field with no belt route home is not walked out to again for this long
 FEEDER_TARGET = 200        # packs of each kind the foreman keeps in a lab row's feeder chest (refilled at half)
 BOILER_CHEST_TARGET = 60   # coal the foreman keeps in each boiler's chest (a boiler at full load burns 27/min)
 IDLE = {"no_ingredients", "item_ingredient_shortage", "waiting_for_source_items", "no_input_fluid",
@@ -1474,6 +1475,13 @@ class Crew:
         routed there on its own (head_auto) takes no other spot."""
         from . import outposts, zones
         r = p["resource"]
+        # stream 1204: 20 game minutes of walking between a far patch and home, for no route, and again 7 minutes later
+        failed, now = self.__dict__.setdefault("no_trunk", {}), self._minute()
+        failed_key = (r, round(start[0] / 8), round(start[1] / 8), at_head)
+        if failed_key in failed and now - failed[failed_key][0] < NO_TRUNK_MIN:
+            return failed[failed_key][1] + " (checked a while ago)", None
+        walked = self.__dict__.setdefault("ground_seen", [])
+        walked[:] = [g for g in walked if now - g[2] < NO_TRUNK_MIN]
         col = MODULES["smelter_column"]
         per = outposts.DRILL_PER_MIN * max(1, drills)
         into = outposts.column_into(p)
@@ -1515,9 +1523,12 @@ class Crew:
             k = max(1, int(math.dist(start, appr) // 40))
             self.w.doing(f"checking a trunk route from the {r} patch to its column")
             for i in range(k + 1):
+                at = (start[0] + (appr[0] - start[0]) * i / k, start[1] + (appr[1] - start[1]) * i / k)
+                if any(math.dist(at, g[:2]) < 16 for g in walked):
+                    continue                            # this ground was looked at already (another spot, another try)
                 try:
-                    self.w.look(start[0] + (appr[0] - start[0]) * i / k, start[1] + (appr[1] - start[1]) * i / k,
-                                radius=32)
+                    self.w.look(*at, radius=32)
+                    walked.append((*at, now))
                 except BuildError:
                     pass
             steps = outposts.plan_trunk(self, tuple(start), port,
@@ -1530,8 +1541,10 @@ class Crew:
         if at_head and not skip:
             return (f"no clear ground for its {n}-furnace column within {zones.HEAD_COLUMN_REACH} tiles of the "
                     "bus head", None)
-        return (f"no trunk route from its head at {list(start)} to any of {len(skip)} column spots "
-                f"({round(math.dist(start, home))} tiles from the base)", None)
+        why = (f"no trunk route from its head at {list(start)} to any of {len(skip)} column spots "
+               f"({round(math.dist(start, home))} tiles from the base)")
+        failed[failed_key] = (now, why)
+        return why, None
 
     def _probe_join(self, p: dict, start: tuple, taken: set) -> str | None:
         """Can this field's trunk run into the side of the head column's trunk (p["join_column"])? Sets p["join_at"]
@@ -9961,6 +9974,7 @@ class Foreman:
                         seen[key] = now / 3600
             health: Counter = Counter()
             census: dict = defaultdict(Counter)        # building name -> status counts
+            lack: Counter = Counter()                  # what machines stand without (as their window shows it)
             plate_spots = {(x, y) for x, y, _ in s.plate_furnaces}
             scarce = w.fuel_units() < SCARCE_FUEL
             belted = any(pt.get("fuel") and pt.get("fed") for pt in s.params.get("ports", []))
@@ -9984,6 +9998,8 @@ class Foreman:
                     continue
                 health[e.get("status", "")] += 1
                 census[e["name"]][e.get("status", "")] += 1
+                if "ingredient_shortage" in str(e.get("status")):
+                    lack.update(e.get("missing") or ())
                 fuel = (e.get("inventories") or {}).get("fuel")
                 if fuel is not None and sum(fuel.values()) < 3 and w.fuel_units() > 0:
                     if scarce and t >= 5:                     # coal is short: the least important sites wait
@@ -10003,6 +10019,7 @@ class Foreman:
                         self.collected += w.extract(e["x"], e["y"], item, n)
             s.health = dict(health)
             s.census = {n: dict(c) for n, c in census.items()}     # by building: which ones stand still
+            s.lack = dict(lack)
             # health by output: the looks of the last minutes give its measured rate (triage.makes_per_min)
             from .triage import note_output
             note_output(s, now / 3600, {(e["x"], e["y"]): e.get("status", "") for e in ents}

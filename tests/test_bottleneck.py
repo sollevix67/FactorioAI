@@ -44,6 +44,19 @@ def test_nothing_short_no_root_cause():
     assert "root_cause" not in overseer.bottleneck_chain(c)
 
 
+def test_what_no_machine_stands_without_is_not_short():
+    """Stream 1204, minute 539: the overseer ordered sulfur carried about, "made 2/min", while every sulfur plant was
+    full and the blue science machines stood without red circuits."""
+    stats = {GREEN: {"made_per_min": 2, "used_per_min": 15}, "inserter": {"made_per_min": 2, "used_per_min": 15},
+             "transport-belt": {"made_per_min": 3, "used_per_min": 15}}
+    c = _crew(stats)
+    c.base = SimpleNamespace(sites=[SimpleNamespace(id=7, kind="factory", params={"item": GREEN},
+                                                    lack={"transport-belt": 3})])
+    green = next(p for p in overseer.bottleneck_chain(c)["packs"] if p["pack"] == GREEN)
+    assert [x["item"] for x in green["chain"]] == [GREEN, "transport-belt"]
+    assert "3 machine(s) of site 7" in green["root"]
+
+
 def test_rate_history_keeps_one_row_per_look():
     w = SimpleNamespace(stats={"items": {"coal": {"made_per_min": 240, "used_per_min": 200}}}, now_tick=lambda: 3600 * 100)
     c = SimpleNamespace(w=w)

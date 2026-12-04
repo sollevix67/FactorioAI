@@ -262,6 +262,7 @@ def _sites(crew) -> list[dict]:
                        "fuel": bool(p.get("fuel"))} for p in s.params.get("ports", [])],
             "chests": [what for *_, what in s.chests][:12],
             "health": s.health, "powered": s.powered, "built_minute": s.built_minute,
+            **({"machines_lack": s.lack} if getattr(s, "lack", None) else {}),
             "sealed": s.id in sealed, "buildings": dict(names.most_common(8)),
             **({"note": s.note[:200]} if s.kind.startswith("unfinished") and s.note else {}),   # why it stopped
             **_growth(crew, s),
@@ -377,6 +378,20 @@ def _research_packs(crew) -> tuple[str | None, list[str]]:
     return tech, [i["name"] for i in kn.techs[tech].get("unit_ingredients", [])]
 
 
+def lacking(crew, item: str) -> str | bool | None:
+    """Which machines stand without this item, as the last patrol saw them (a text); False: none does, so it is not
+    short however little of it is made; None: not known (a raw resource, a plate, or nobody looked). Stream 1204: the
+    overseer saw "sulfur made 2/min of 5", with every sulfur plant full and blue science waiting for red circuits."""
+    if item == "coal" or item.endswith("-science-pack") or item in RAW_OF or item in RAW_OF.values():
+        return None
+    sites = [s for s in getattr(getattr(crew, "base", None), "sites", []) if getattr(s, "lack", None) is not None]
+    hit = [(s.lack[item], s) for s in sites if s.lack.get(item)]
+    if hit:
+        return "; ".join(f"{n} machine(s) of site {s.id} ({(s.params or {}).get('item') or s.kind}) stand without {item}"
+                         for n, s in hit[:3])
+    return False if sites else None
+
+
 def bottleneck_chain(crew) -> dict:
     """From the science research needs back to the first input that is really short: for each pack, follow the
     most short ingredient down (made against used, the game's statistics, and ports with no source), to the raw
@@ -392,6 +407,8 @@ def bottleneck_chain(crew) -> dict:
         why = short_of(crew, item)
         if not why and used > 0 and made < 0.9 * used:
             why = f"{item}: made {made:.0f}/min, used {used:.0f}/min"
+        seen = lacking(crew, item)
+        why = seen or ("" if seen is False else why)
         return {"item": item, "made_per_min": round(made, 1), "used_per_min": round(used, 1),
                 **({"short": why} if why else {})}
 
@@ -495,6 +512,9 @@ def science_frontier(crew) -> dict | None:
         why = short_of(crew, item)
         if not why and target and got < 0.9 * target:
             why = f"made {got:.0f}/min of {target:.0f}" if got else "nothing makes it yet"
+        seen = lacking(crew, item)
+        if seen or seen is False and makers.get(item):
+            why = seen
         if why:
             row["short"] = why
         stages.append(row)
