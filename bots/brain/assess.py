@@ -451,6 +451,12 @@ def fuel_alerts(crew) -> list[dict]:
             chain = next((c for c in (crew.coal_chains() if hasattr(crew, "coal_chains") else [])
                           if tuple(c["chest"]) == root), None)
             if chain is not None:                      # the coal-chain alert names the cause and its fix
+                if not (chain["spare_coal_chests"] and chain["boost_may_retry"]):
+                    # ... but no source can be belted in now: by hand meanwhile. Map 828074920: blue science's only
+                    # steel smelter stood cold beside full coal chests for 150 game minutes
+                    out.append({"level": "urgent", "key": f"fuel-site-{s.id}",
+                                "what": what + "; its coal belt gives too little and no source reaches it: fed by hand",
+                                "fix": {"do": "feed", "site": s.id, "item": "coal", "count": min(200, 40 * dry)}})
                 continue
             out.append({"level": "urgent", "key": f"fuel-dry-{s.id}",
                         "what": what + "; its coal belt is linked but runs empty: the coal chest it starts from needs "

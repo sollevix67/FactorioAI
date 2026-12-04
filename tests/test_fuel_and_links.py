@@ -112,6 +112,17 @@ def test_a_coal_belt_linked_moments_ago_is_given_time_to_fill():
     assert fuel_alerts(crew) == []
 
 
+def test_a_smelter_on_a_short_coal_belt_nothing_can_be_fed_into_is_fed_by_hand():
+    port = {"item": "coal", "end": [5, 0], "approach": [4, 0], "fuel": True, "fed": [9.5, 9.5]}
+    crew = FuelCrew([_row(19, port)], links=[{"port": port, "minute": 1.0}])
+    crew._coal_root = lambda ln: (9.5, 9.5)
+    chain = {"chest": (9.5, 9.5), "spare_coal_chests": 3, "boost_may_retry": True}
+    crew.coal_chains = lambda: [chain]
+    assert fuel_alerts(crew) == []                                   # the link step feeds one in
+    chain["boost_may_retry"] = False
+    assert [a["fix"]["do"] for a in fuel_alerts(crew)] == ["feed"]
+
+
 # ------------------------------------------------------------------ the router
 def test_route_belt_starts_from_whichever_source_is_reachable():
     walled = {(1, 0), (-1, 0), (0, 1), (0, -1)}               # around a start at (0, 0)... and (0, 0) itself taken
