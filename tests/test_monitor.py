@@ -78,29 +78,45 @@ def test_roadmap_stages_get_the_game_minute_they_were_first_cleared():
 
 
 def test_the_overlay_races_the_best_earlier_run():
-    from arena.monitor import personal_best, stage_splits
-    live = {"stage_minutes": {"Power and labs": 15.0}, "milestones": {"red-auto": 3600 * 50, "oil": 3600 * 60},
-            "roadmap": {"stages": [{"name": "Green science automated", "done": True, "done_minute": 99.0}]}}
-    sp = stage_splits(live)
-    assert sp == {"Power and labs": 15.0, "Red science automated": 50.0, "Green science automated": 99.0}  # no oil
-    pb = personal_best([("a", {"Power and labs": 12.0}),
-                        ("b", {"Power and labs": 20.0, "Red science automated": 70.0}),
-                        ("c", {"Power and labs": 18.0, "Red science automated": 60.0}), ("d", {})])
+    from arena.monitor import personal_best
+    pb = personal_best([("a", {"power-on": 12.0}), ("b", {"power-on": 20.0, "red-auto": 70.0}),
+                        ("c", {"power-on": 18.0, "red-auto": 60.0, "plastics": 61.0}), ("d", {})])
     assert pb["run"] == "c" and pb["runs"] == 3                     # furthest, then fastest there
-    assert pb["best"] == {"Power and labs": 12.0, "Red science automated": 60.0}
+    assert pb["best"] == {"power-on": 12.0, "red-auto": 60.0}       # plastics is no stage of the ladder
     assert personal_best([("x", {})]) is None
 
 
-def test_a_science_split_is_the_games_automated_milestone_never_hand_crafting():
-    from arena.monitor import stage_splits
+def _stats(tick, t, made, hand, **milestones):
+    return json.dumps({"t": t, "action": {"type": "stats"}, "tick_after": tick, "data": {
+        "tick": tick, "milestones": milestones,
+        "items": {"production-science-pack": {"made": made, "hand_made": hand}}}}, separators=(",", ":")) + "\n"
+
+
+def test_achievements_are_machine_made_and_outlive_a_reloaded_save(tmp_path):
+    d = _run(tmp_path)
+    log = d / "actions.jsonl"
+    runs = Runs(tmp_path)
+
+    def got():
+        return {a["id"]: a for a in runs.overlay(d)["achievements"] if a["done"]}
+    log.write_text(_stats(3600, 100, 60, 60, **{"steam-power": 1200}))
+    assert got() == {}                                               # crafted by hand: nothing earned
+    with log.open("a") as fh:
+        fh.write(_stats(7200, 160, 115, 60, **{"red-auto": 7000}))   # 55 of them by machines
+    first = got()
+    assert set(first) == {"power-on", "red-auto", "green-auto", "oil", "plastic-auto", "blue-auto", "purple-made"}
+    ats = [a["at"] for a in first.values()]
+    assert ats == sorted(ats)                                        # purple clears every stage before it, in order
+    with log.open("a") as fh:
+        fh.write(_stats(3700, 200, 60, 60))                          # an older save: back before both
+        fh.write(_stats(9000, 260, 130, 60, **{"red-auto": 8000}))   # and earned again
+    assert got() == first
+    now = [a["id"] for a in runs.overlay(d)["achievements"] if a["status"] == "now"]
+    assert now == ["yellow-made"]                                    # the stage after the furthest one cleared
+
+
+def test_a_hand_crafted_stage_stamp_is_dropped():
     from brain.telemetry import stamp_stages
-    # run 20261124-165213: stamped red at 27.4 from statistics that count hand-crafting; the milestone came at 50.5
-    old = {"stage_minutes": {"Power and labs": 15.0, "Red science automated": 27.4},
-           "milestones": {"red-auto": 3600 * 50.5}}
-    assert stage_splits(old)["Red science automated"] == 50.5
-    early = {"stage_minutes": {"Red science automated": 34.7},           # no milestone yet, stage not done now
-             "roadmap": {"stages": [{"name": "Red science automated", "done": False}]}}
-    assert "Red science automated" not in stage_splits(early)
-    seen = {"Red science automated": 34.7}                                # a resumed run's old stamp goes too
+    seen = {"Red science automated": 34.7}                                # a resumed run's old stamp goes
     stamp_stages([{"name": "Red science automated", "done": False, "milestone": "red-auto"}], seen, 40.0, True)
     assert seen == {}

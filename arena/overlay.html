@@ -431,30 +431,10 @@ const firstSentence = (t, max = 170) => { const s = String(t || "").split(/(?<=[
 const stripWho = t => String(t || "").replace(/^(overseer|assessor|rules|close-out|fixer|watchdog|strategist)\s*:\s*/i, "");
 const PACKS = [["automation-science-pack", "red"], ["logistic-science-pack", "grn"], ["chemical-science-pack", "blu"],
   ["production-science-pack", "pur"], ["utility-science-pack", "yel"]];
-// the road's stages, short enough to sit under a split
-const SHORT = { "Power and labs": "Power", "Red science automated": "Red sci", "Green science automated": "Green sci",
-  "Workshop floor and electric mines": "Mines", "Oil: pumpjacks and a refinery": "Oil", "Blue science automated": "Blue sci",
-  "Purple science automated": "Purple sci", "Yellow science automated": "Yellow sci", "Rocket silo researched": "Silo tech",
-  "Silo built": "Silo", "Rocket parts": "Parts", "Rocket launched": "Launch" };
-const short = n => SHORT[n] || String(n || "").split(/[ :]/)[0];
-// a stage's split: the monitor's (the bot's stamp, else the matching milestone), else the bot's stamp, else the
-// milestone here (an older monitor). No "oil": that milestone fires long before the oil stage is done.
-const STAGE_MS = { "Power and labs": "power-on", "Red science automated": "red-auto", "Green science automated": "green-auto",
-  "Blue science automated": "blue-auto", "Purple science automated": "purple-auto",
-  "Yellow science automated": "yellow-auto", "Rocket silo researched": "silo", "Rocket launched": "rocket" };
 // real time: the monitor maps the run's game clock to real minutes played (d.real); RT turns a game minute into one
 let CLK = null;
 const RT = g => g == null || isNaN(g) ? g : CLK ? Math.max(0, CLK.now - (CLK.game - g) * CLK.ratio) : g;
 const RD = g => g == null || isNaN(g) ? g : CLK ? g * CLK.ratio : g;      // a game duration in real minutes
-function splitMinute(s, ms, splits, real) {
-  if (real && real.splits && real.splits[s.name] != null) return real.splits[s.name];
-  const mid = STAGE_MS[s.name];
-  if (real && real.ms && mid && real.ms[mid] != null) return real.ms[mid];
-  if (splits && splits[s.name] != null) return RT(splits[s.name]);
-  if (s.done_minute != null) return RT(s.done_minute);
-  const tick = (ms || {})[mid];
-  return typeof tick === "number" ? RT(tick / 3600) : null;
-}
 // against the personal best: "−0:31" ahead, "+12:05" behind (m:ss under an hour, h:mm over)
 function fmtDelta(x) {
   const a = Math.abs(x), sign = x < 0 ? "−" : "+";
@@ -691,7 +671,7 @@ if (Q.get("sfxtest") === "1") {
 }
 
 // ---------------------------------------------------------------- state between polls
-let lastStage = null, seenThoughts = null, seenResults = null, seenMs = null, lastOv = null;
+let seenThoughts = null, seenResults = null, lastOv = null;
 const MAINS = ["start", "take-goal", "run-goal", "record", "replan", "end"];
 
 function renderTop(d, L, stages) {
@@ -707,14 +687,14 @@ function renderTop(d, L, stages) {
   if (!stages.length) return;
   $("splits").style.gridTemplateColumns = `repeat(${stages.length}, minmax(0, 1fr))`;
   const done = stages.filter(s => s.done).length, nowIdx = stages.findIndex(s => s.status === "now");
-  const at = stages.map(s => s.done ? splitMinute(s, L.milestones, d.splits, { splits: d.splits_real, ms: d.milestones_real }) : null);
+  const at = stages.map(s => s.done && s.at != null ? s.at : null);
   const prev = Math.max(0, ...at.filter(v => v != null));   // the current split runs from the last cleared one
   // racing the personal best: how each cleared stage compares, and the target for the one in hand
   const pb = d.pb || null, pbs = (pb && pb.splits) || {}, best = (pb && pb.best) || {};
   const vs = i => {
-    const s = stages[i], mine = at[i], theirs = pbs[s.name];
+    const s = stages[i], mine = at[i], theirs = pbs[s.id];
     if (mine == null || theirs == null) return null;
-    return { d: mine - theirs, gold: best[s.name] != null && mine < best[s.name] };
+    return { d: mine - theirs, gold: best[s.id] != null && mine < best[s.id] };
   };
   const gm = CLK ? CLK.now : L.game_minute || 0;
   setHTML("splits", stages.map((s, i) => {
@@ -725,21 +705,33 @@ function renderTop(d, L, stages) {
       tm = (at[i] != null ? fmtHM(at[i]) : "✓")
         + (v ? ` <span class="dl ${v.gold ? "gold" : v.d <= 0 ? "ahead" : "behind"}">${v.gold ? "★" : ""}${fmtDelta(v.d)}</span>` : "");
     } else if (s.status === "now") {
-      const target = pbs[s.name];
+      const target = pbs[s.id];
       tm = target == null ? "▶ " + fmtHM(Math.max(0, gm - prev))
         : gm <= target ? `<span class="dl pb">PB ${fmtHM(target)}</span>` : `<span class="dl behind">PB ${fmtDelta(gm - target)}</span>`;
     }
-    return `<div class="sp ${st}" title="${esc(s.name)}"><div class="seg"></div><div class="nm">${esc(short(s.name))}</div><div class="tm">${tm}</div></div>`;
+    return `<div class="sp ${st}" title="${esc(s.name)}"><div class="seg"></div><div class="nm">${esc(s.short || s.name.split(/[ :]/)[0])}</div><div class="tm">${tm}</div></div>`;
   }).join(""));
   setNum("pct", Math.round((done + (nowIdx >= 0 ? .5 : 0)) / stages.length * 100) + "%");
   setText("vsPb", pb ? `vs PB of ${pb.runs}` : "first run");
   $("vsPb").title = pb ? `PB: run ${pb.run}${pb.map ? " on " + pb.map : ""}` : "";
-  if (lastStage != null && done > lastStage) {
-    const s = stages[done - 1], m = at[done - 1], v = vs(done - 1);
-    const big = v && v.gold ? "New best split!" : "Stage cleared";
-    toast("ms", big, `${s.name}${m != null ? " · " + fmt(m) : ""}${v ? " · " + fmtDelta(v.d) + " vs PB" : ""}`, 8); confetti(); SFX.play("stage");
+  return vs;
+}
+
+// Pop-ups: each achievement once. The monitor reads them from the run's log, so a restarted bot or a reloaded save
+// brings none back; what a run had when the page opened (or moved to it) is not news.
+let popRun = null, popped = new Set();
+function renderPops(d, stages, vs) {
+  const got = (d.achievements || []).filter(a => a.done);
+  const fresh = popRun === d.id ? got.filter(a => !popped.has(a.id)) : [];
+  if (popRun !== d.id) { popRun = d.id; popped = new Set(); }
+  got.forEach(a => popped.add(a.id));
+  if (!fresh.length) return;
+  const top = fresh.filter(a => a.short).pop();             // the stages it skipped are cleared without a pop-up
+  for (const a of fresh.filter(a => !a.short || a === top)) {
+    const i = stages.indexOf(a), v = vs && i >= 0 ? vs(i) : null;
+    toast("ms", a.name, a.line + (v ? ` · ${v.gold ? "best time yet" : fmtDelta(v.d) + " vs PB"}` : ""), 9);
   }
-  lastStage = done;
+  confetti(); SFX.play(top ? "stage" : "milestone");
 }
 
 function renderBar(d, L) {
@@ -815,6 +807,7 @@ function renderBrain(d, L) {
   if (tw) { setText("thinkWho", tw[0]); setText("thinkFor", tw[1]); }
 }
 
+let ACH = {};                                       // achievement id -> its name
 // a decision in the brain, as the viewer reads it
 function thought(e) {
   const m = e.minute != null ? fmt(RT(e.minute)) : "";
@@ -827,7 +820,7 @@ function thought(e) {
     case "watchdog": return { who: "watchdog", m, txt: `No progress for ${Math.round(RD(e.minutes_without_progress || 0))} minutes: shaking things up`, ord: e.action ? "action: " + e.action : "" };
     case "closeout": return { who: "strategist", m, txt: "Close-out: " + (e.why || ""), ord: (e.goals || []).length ? `queued ${e.goals.length} goals` : "" };
     case "gate": return { who: "rules", m, txt: firstSentence(e.why, 180), ord: e.goal ? "held back: " + sayText(e.goal) : "" };
-    case "milestone": return { who: "milestone", m, txt: "Milestone reached: " + (e.ids || []).join(", "), ord: "" };
+    case "milestone": return { who: "milestone", m, txt: (e.ids || []).map(i => ACH[i]).filter(Boolean).join(" · "), ord: "" };
     default: return null;
   }
 }
@@ -842,13 +835,12 @@ function renderThoughts(L) {
       <div class="meta"><span class="who ${t.who}">${esc(t.who)}</span><span class="m">${esc(t.m)}</span></div>
       <div class="txt clamp2">${esc(t.txt)}</div>${t.ord ? `<div class="ord clamp1">${esc(t.ord)}</div>` : ""}</div>`).join("")
     || '<div class="th"><div class="txt" style="color:var(--dim)">The brain\'s decisions show up here.</div></div>';
-  // pop-ups: the overseer giving orders, a milestone
-  const ovs = evs.find(e => e.kind === "oversee"), ms = evs.find(e => e.kind === "milestone");
+  // a pop-up: the overseer giving orders
+  const ovs = evs.find(e => e.kind === "oversee");
   const sounds = [];
   if (ovs && lastOv != null && ovs.t !== lastOv && (ovs.changes || []).some(c => /drop the goal|pause the goal|forbid|order:/.test(c))) {
     toast("ov", "Overseer steps in", firstSentence(ovs.note, 150), 8); sounds.push("overseer");
   }
-  if (ms && seenMs != null && ms.t !== seenMs) { toast("ms", "Milestone", (ms.ids || []).join(", "), 9); confetti(); sounds.push("milestone"); }
   // the smaller decisions get a sound too: a rule or the watchdog stepping in, a new plan or a reorder
   if (firstNew) for (const [e] of items) {
     if (before.has(`${e.kind}@${e.t}`)) continue;
@@ -857,7 +849,7 @@ function renderThoughts(L) {
   }
   const rank = s => SFX.SOUNDS[s][2];
   if (sounds.length) SFX.play(sounds.sort((a, b) => rank(b) - rank(a))[0]);
-  lastOv = ovs ? ovs.t : 0; seenMs = ms ? ms.t : 0;
+  lastOv = ovs ? ovs.t : 0;
   seenThoughts = sig;
 }
 
@@ -910,9 +902,12 @@ function atlasStages(d) {
 function render(d) {
   CLK = d.real && d.real.now != null && (d.real.game || d.real.now) ? d.real : null;
   const L = d.atlas ? atlasLive(d) : d.live || {}, rm = d.atlas ? {} : L.roadmap || {};
-  const stages = d.atlas ? atlasStages(d) : rm.stages || [];
+  ACH = Object.fromEntries((d.achievements || []).map(a => [a.id, a.name]));
+  // the ladder: the monitor's stages (from a monitor not restarted yet: the bot's own, without times)
+  const stages = d.atlas ? atlasStages(d) : d.achievements ? d.achievements.filter(a => a.short) : rm.stages || [];
+  let vs = null;
   // each part on its own: one odd field never blanks the rest of the overlay
-  for (const part of [() => atlasRender(d), () => renderTop(d, L, stages), () => renderBar(d, L), () => renderBrain(d, L),
+  for (const part of [() => atlasRender(d), () => { vs = renderTop(d, L, stages); }, () => renderPops(d, stages, vs), () => renderBar(d, L), () => renderBrain(d, L),
     () => renderThoughts(L), () => renderResearch(L, rm), () => renderWorld(d.atlas ? null : L.world),
     () => brainViz(d)]) {
     try { part(); } catch (e) { console.error(e); }
@@ -1402,9 +1397,18 @@ async function poll() {
 const DEMO_WORLD = {"patches":[{"name":"coal","box":[57,-168,70,-153],"tiles":147},{"name":"copper-ore","box":[421,-406,437,-392],"tiles":112},{"name":"coal","box":[502,-227,532,-198],"tiles":552},{"name":"coal","box":[54,-2,75,17],"tiles":249},{"name":"copper-ore","box":[442,-517,487,-467],"tiles":1242},{"name":"copper-ore","box":[47,15,70,37],"tiles":351},{"name":"iron-ore","box":[-70,-11,-37,23],"tiles":791},{"name":"stone","box":[-35,44,-20,58],"tiles":171},{"name":"stone","box":[-239,-81,-221,-65],"tiles":208},{"name":"coal","box":[-190,22,-178,38],"tiles":137},{"name":"stone","box":[476,215,495,237],"tiles":282},{"name":"stone","box":[-48,362,-30,376],"tiles":174},{"name":"iron-ore","box":[-402,122,-361,144],"tiles":666},{"name":"coal","box":[-467,70,-423,109],"tiles":1126},{"name":"uranium-ore","box":[-343,452,-314,481],"tiles":600}],"oil_wells":[[180,96],[184,99],[188,94]],"sites":[{"kind":"smelter-iron-ore","at":[-38,2]},{"kind":"storage","at":[24,4]},{"kind":"steam_power","at":[16,-30]},{"kind":"steam_power","at":[30,-28]},{"kind":"labs","at":[22,-22]},{"kind":"electric_mine","at":[-46,12]},{"kind":"electric_mine","at":[54,26]},{"kind":"electric_mine","at":[66,8]},{"kind":"steam_power","at":[12,-26]},{"kind":"factory","at":[-78,5]},{"kind":"poles","at":[-55,-20]},{"kind":"steam_power","at":[8,-30]},{"kind":"labs","at":[14,34]},{"kind":"electric_mine","at":[62,30]},{"kind":"electric_mine","at":[-52,-6]},{"kind":"poles","at":[-50,8]},{"kind":"electric_mine","at":[56,14]},{"kind":"poles","at":[60,22]},{"kind":"poles","at":[42,46]},{"kind":"electric_mine","at":[-51,2]},{"kind":"electric_mine","at":[70,12]},{"kind":"electric_mine","at":[63,22]},{"kind":"factory","at":[19,8]},{"kind":"poles","at":[6,20]},{"kind":"factory","at":[-13,-12]},{"kind":"electric_mine","at":[70,2]},{"kind":"labs","at":[-21,-38]},{"kind":"unfinished research_station","at":[59,-38]},{"kind":"electric_mine","at":[-56,12]},{"kind":"electric_mine","at":[-28,44]},{"kind":"electric_mine","at":[-49,18]},{"kind":"smelter_column","at":[-50,-20]},{"kind":"pumpjack","at":[64,-254]},{"kind":"factory","at":[-29,16]},{"kind":"smelter-stone","at":[-26,44]}]};   // a real run's map (20261124-120854)
 function demo() {                                    // fake data that moves, to place the overlay in OBS
   let t = 290, k = 0;
-  const STG = ["Power and labs", "Red science automated", "Green science automated", "Workshop floor and electric mines", "Oil: pumpjacks and a refinery",
-    "Blue science automated", "Purple science automated", "Yellow science automated", "Rocket silo researched", "Silo built", "Rocket parts", "Rocket launched"];
-  const SPL = [17.3, 72.0, 131.5, 210.4, 266.0];
+  // [id, label on the ladder, name, what it means, real minutes]: a few of the monitor's ACHIEVEMENTS
+  const ACHS = [["power-on", "Power", "Power on", "The first steam engine is making electricity", 17.3],
+    ["red-auto", "Red sci", "Red science automated", "Machines make it on their own, not by hand", 72],
+    ["green-auto", "Green sci", "Green science automated", "Machines make it on their own, not by hand", 131.5],
+    ["plastic-auto", "Plastic", "Plastic automated", "Chemical plants make 30 bars a minute", 210.4],
+    ["blue-auto", "Blue sci", "Blue science automated", "Machines make it on their own, not by hand"],
+    ["purple-tech", null, "Purple science unlocked", "The labs are done: now it needs a factory"],
+    ["purple-made", "Purple sci", "Purple science automated", "Machines have made the first 50 packs"],
+    ["yellow-made", "Yellow sci", "Yellow science automated", "Machines have made the first 50 packs"],
+    ["silo", "Silo tech", "Rocket silo unlocked", "The last research before the rocket is done"],
+    ["silo-built", "Silo", "Rocket silo built", "Now it needs 100 rocket parts"],
+    ["rocket", "Launch", "Rocket launched", "From nothing to space"]], achAt = {};
   const goals = [
     { do: "replace", site: 39, force: true, with: { do: "build", module: "factory", item: "transport-belt", per_minute: 6 },
       reflex: "overseer: Site 39's relocation never happened: both attempts were rejected by the sealed-site guard. All eight machines remain input-starved." },
@@ -1428,16 +1432,17 @@ function demo() {                                    // fake data that moves, to
     ["plan", null, "Feed the blue science line: plastic, then advanced circuits, then the chemical plants.", []]];
   setInterval(() => {
     t += .1; k++;
-    const done = 3 + Math.floor(k / 600), gi = Math.floor(k / 80) % goals.length;
+    const done = 4 + Math.floor(k / 300), gi = Math.floor(k / 80) % goals.length;
     if (k % 80 === 0) results.push({ goal: txt(goals[(gi + 4) % 5]), ok: Math.random() > .3, result: Math.random() > .5 ? "built" : "over budget: ran 16 game minutes", game_minutes: 7.2 });
     if (k % 90 === 45) { const [kind, who, note, changes] = NOTES[Math.floor(k / 90) % NOTES.length]; events.push({ t: now(), kind, who, note, changes, minute: t, goals: kind === "plan" ? [1, 2, 3] : undefined }); }
-    if (k % 600 === 300) events.push({ t: now(), kind: "milestone", ids: ["plastic-auto"], minute: t });
     const thinkPhase = k % 160;
     render({ title: "Freeplay · As far as you can get", finished: false, stale: false, now: now(),
       stream: { run_no: 3, upgrades: 7 + Math.floor(k / 20) },
       pb: { run: "20261118-220108-dc1bf6", map: "practice-1012", runs: 21,
-        splits: { "Power and labs": 17.5, "Red science automated": 70.5, "Green science automated": 125.2, "Workshop floor and electric mines": 244, "Oil: pumpjacks and a refinery": 318 },
-        best: { "Power and labs": 13.8, "Red science automated": 37.0, "Green science automated": 95.2, "Workshop floor and electric mines": 244, "Oil: pumpjacks and a refinery": 318 } },
+        splits: { "power-on": 17.5, "red-auto": 70.5, "green-auto": 125.2, "plastic-auto": 244, "blue-auto": 318 },
+        best: { "power-on": 13.8, "red-auto": 37.0, "green-auto": 95.2, "plastic-auto": 244, "blue-auto": 318 } },
+      achievements: ACHS.map(([id, short, name, line, at], i) => ({ id, short, name, line, done: i < done,
+        at: i < done ? at ?? (achAt[id] ??= t) : null, status: i < done ? "done" : i === done ? "now" : "todo" })),
       live: {
       status: "playing", game_minute: t,
       current_goal: { goal: goals[gi], text: txt(goals[gi]), since_minute: t - (k % 80) * .1, budget_min: 15, who: goals[gi].reflex ? goals[gi].reflex.split(":")[0] : "plan" },
@@ -1448,7 +1453,7 @@ function demo() {                                    // fake data that moves, to
       activity: ["walking to (22, -24)", "placing 6 assemblers", "laying 41 belts", "mining stone"][Math.floor(k / 25) % 4],
       research: { current: "advanced-oil-processing", progress: (k % 100) / 100 },
       rates: { "automation-science-pack": 12, "logistic-science-pack": 14 },
-      roadmap: { stages: STG.map((n, i) => ({ name: n, done: i < done, done_minute: i < done ? (SPL[i] ?? t - 1) : undefined, status: i < done ? "done" : i === done ? "now" : "todo" })),
+      roadmap: {
         science: { "automation-science-pack": { made_per_min: 12, unlocked: true }, "logistic-science-pack": { made_per_min: 14, unlocked: true }, "chemical-science-pack": { made_per_min: 0, unlocked: true }, "production-science-pack": { unlocked: false }, "utility-science-pack": { unlocked: false } } },
       overseer: { model: "gpt-6.1-sol", thinking: thinkPhase >= 80 && thinkPhase < 100, next_minute: t + 3 - (k % 30) * .1, cost_usd: .87, calls: 27 },
       strategist: { thinking_since: thinkPhase < 30 ? now() - thinkPhase * .1 : null, cost_usd: .32, calls: 31,

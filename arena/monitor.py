@@ -90,6 +90,7 @@ def _head_scan(path: Path, max_lines: int = 40) -> dict | None:
 # with the wall clock ("t") and the game tick ("tick_after"), so it maps one to the other. Real time counts only
 # while the run plays: a gap of more than GAP seconds between actions (stopped, saved, resumed later) adds nothing.
 GAP = 120.0
+CLOCK_LOCK = threading.Lock()        # one reader at a time: a page polls again while the first read of a long log runs
 _T_RE = re.compile(rb'"t":([0-9]+(?:\.[0-9]+)?)')
 _TICK_RE = re.compile(rb'"tick_after":([0-9]+)')
 
@@ -234,18 +235,15 @@ ACHIEVEMENTS = [
     ("power-on", "Power", "Power on", "The first steam engine is making electricity"),
     ("red-auto", "Red sci", "Red science automated", "Machines make it on their own, not by hand"),
     ("green-auto", "Green sci", "Green science automated", "Machines make it on their own, not by hand"),
-    ("science-30", None, "Red and green at 30 a minute", "Machines make 30 packs of each, every minute"),
-    ("oil", None, "Oil is flowing", "The first pumpjack is bringing up crude oil"),
+    ("oil", "Oil", "Oil is flowing", "The first pumpjack is bringing up crude oil"),
     ("plastics", None, "Plastic unlocked", "The labs worked out how to make it from oil and coal"),
     ("plastic-auto", "Plastic", "Plastic automated", "Chemical plants make 30 bars a minute"),
     ("blue-tech", None, "Blue science unlocked", "The labs are done: now it needs a factory"),
     ("blue-auto", "Blue sci", "Blue science automated", "Machines make it on their own, not by hand"),
     ("purple-tech", None, "Purple science unlocked", "The labs are done: now it needs a factory"),
     ("purple-made", "Purple sci", "Purple science automated", "Machines have made the first 50 packs"),
-    ("purple-auto", None, "Purple science at 10 a minute", "The purple factory is up to speed"),
     ("yellow-tech", None, "Yellow science unlocked", "The labs are done: now it needs a factory"),
     ("yellow-made", "Yellow sci", "Yellow science automated", "Machines have made the first 50 packs"),
-    ("yellow-auto", None, "Yellow science at 10 a minute", "The yellow factory is up to speed"),
     ("silo", "Silo tech", "Rocket silo unlocked", "The last research before the rocket is done"),
     ("silo-built", "Silo", "Rocket silo built", "Now it needs 100 rocket parts"),
     ("rocket", "Launch", "Rocket launched", "From nothing to space"),
@@ -265,9 +263,20 @@ def earned(live: dict) -> dict[str, float]:
     return {**out, "silo-built": silo} if isinstance(silo, (int, float)) else out
 
 
+def in_order(got: dict[str, float]) -> dict[str, float]:
+    """The ladder is one line: reaching a stage clears every earlier one, at that minute if not sooner."""
+    out, t = dict(got), float("inf")
+    for aid in reversed(STAGES):
+        t = min(t, got.get(aid, t))
+        if t < float("inf"):
+            out[aid] = t
+    return out
+
+
 def achievements(got: dict[str, float], clock: RealClock) -> list[dict]:
     """The overlay's achievements in road order; `at` is in real minutes. The stage in hand is the one after the
-    furthest cleared, so a skipped one never holds up the ladder."""
+    furthest reached."""
+    got = in_order(got)
     real = real_minutes(clock, got)
     far = max((i for i, aid in enumerate(STAGES) if aid in got), default=-1)
     now = STAGES[far + 1] if far + 1 < len(STAGES) else None
@@ -408,7 +417,8 @@ class Runs:
         c = self._clocks.get(d)
         if c is None:
             c = self._clocks[d] = RealClock(d / "actions.jsonl")
-        return c.update()
+        with CLOCK_LOCK:
+            return c.update()
 
     def personal_best(self, d: Path, same_map: bool = False) -> dict | None:
         """The best earlier run of the same task (on the same map, if asked) to race, as splits."""
@@ -423,7 +433,7 @@ class Runs:
             sp = self._cached(o / "bot_live.json", "earned", lambda p: earned(_json(p) or {}))
             if sp:                                       # raced in real time: each run's own clock
                 clock = self.clock(o)
-                sp = real_minutes(clock, {**sp, **clock.earned})
+                sp = real_minutes(clock, in_order({**sp, **clock.earned}))
             if sp:
                 others.append((o.name, sp))
                 maps[o.name] = om.get("map")
