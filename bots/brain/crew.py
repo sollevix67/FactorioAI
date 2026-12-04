@@ -902,6 +902,8 @@ class Crew:
                     if any(g[0] == "crude-oil" for g in gaps):
                         self._join_pumpjacks(s)
         if not done and not pipes:
+            if not left:
+                return "every piece stands already"
             raise BuildError("nothing could be placed: " + "; ".join(left[:3]))
         said = ([f"closed {pipes} pipe gap(s)"] if pipes else []) + ([f"placed {done} missing building(s)"] if done else [])
         return ", ".join(said) + (f"; still open: {'; '.join(left[:3])}" if left else "")
@@ -5181,20 +5183,29 @@ class Crew:
                 continue
             if self.spliced(root) or now - t < self.SPLICE_WAIT_MIN:
                 continue
-            gone, todo = [], list(chain)
-            while todo:
-                q = todo.pop()
-                if any(q is g for g in gone):
-                    continue
-                gone.append(q)
-                todo += [h for h in self.links if h.get("tap_of") is q or h.get("boost_into") is q]
-            for q in reversed(gone):
-                self._unlink(q)
-                self._link_fails.pop(tuple(q["port"]["end"]), None)
+            n = self._take_up(chain)
             self.gone_roots().pop(root, None)
             notes.append(f"the {item} belts of a removed source at {list(root)} got no new source in "
-                         f"{self.SPLICE_WAIT_MIN:.0f} min: taken up ({len(gone)} link(s)), linked afresh")
+                         f"{self.SPLICE_WAIT_MIN:.0f} min: taken up ({n} link(s)), linked afresh")
+        for ln in self._circles():
+            if any(ln is q for q in self.links):
+                notes.append(f"the {ln['item']} belt into site {ln['to_site']} ran in a circle with no source: taken up "
+                             f"({self._take_up([ln])} link(s)), linked afresh")
         return notes
+
+    def _take_up(self, chain: list[dict]) -> int:
+        """Take links up with everything that hangs off them, so their ports get linked afresh. Returns how many."""
+        gone, todo = [], list(chain)
+        while todo:
+            q = todo.pop()
+            if any(q is g for g in gone):
+                continue
+            gone.append(q)
+            todo += [h for h in self.links if h.get("tap_of") is q or h.get("boost_into") is q]
+        for q in reversed(gone):
+            self._unlink(q)
+            self._link_fails.pop(tuple(q["port"]["end"]), None)
+        return len(gone)
 
     def hints(self) -> list[str]:
         """What the general manager should consider: depleted, unpowered, starved or idle sites."""
@@ -5635,15 +5646,37 @@ class Crew:
         for _ in range(50):
             if ln is None:
                 return None
-            if isinstance(ln.get("tap_of"), dict):
-                ln = ln["tap_of"]
-            elif ln.get("tap_site") is not None:      # it taps an electric mine's fuel belt: whatever feeds that
-                item = ln["item"]
-                ln = next((q for q in self.links if q.get("to_site") == ln["tap_site"] and q["item"] == item
-                           and q["port"].get("fuel") and q.get("boost_into") is None), None)
-            else:
+            if not isinstance(ln.get("tap_of"), dict) and ln.get("tap_site") is None:
                 return tuple(ln["source"])
+            ln = self._tapped(ln)
         return None
+
+    def _tapped(self, ln: dict) -> dict | None:
+        """The link a link takes its items from (None: a source of its own, or a belt nothing feeds)."""
+        if isinstance(ln.get("tap_of"), dict):
+            return ln["tap_of"]
+        if ln.get("tap_site") is None:
+            return None
+        return self._fuel_feed(ln["tap_site"], ln["item"])   # an electric mine's fuel belt: whatever feeds that
+
+    def _fuel_feed(self, site_id, item: str) -> dict | None:
+        return next((q for q in self.links if q.get("to_site") == site_id and q["item"] == item
+                     and q["port"].get("fuel") and q.get("boost_into") is None), None)
+
+    def _circles(self) -> list[dict]:
+        """Links that take their items from each other, with no source: the shortest of each circle. Run 91c7a1: a
+        power station's belt tapped a furnace row's, the row's was laid afresh as a tap of the station's, and both
+        ran dry with 14 coal drills standing."""
+        out, seen = [], []
+        for ln in self.links:
+            ring, q = [], ln
+            while q is not None and not any(q is x for x in ring):
+                ring.append(q)
+                q = self._tapped(q)
+            if q is ln and not any(ln is x for x in seen):
+                seen += ring
+                out.append(min(ring, key=lambda x: int(x.get("belts") or 0)))
+        return out
 
     _root = _coal_root
 
@@ -6088,7 +6121,9 @@ class Crew:
         if short <= 0.5:
             return []
         try:
-            return self._belt_taps(item, site, min(short, self.BOOST_TAP_MIN))
+            taps = self._belt_taps(item, site, min(short, self.BOOST_TAP_MIN))
+            # never a branch of the short chain itself: that is more belts and no more coal (run 91c7a1 laid six)
+            return [t for t in taps if self._owner_root(t[1], item) != tuple(root)]
         except Exception:  # noqa: BLE001 - a stub crew without lines
             return []
 
@@ -7022,14 +7057,12 @@ class Crew:
         lens = getattr(self, "_feed_len", None)
         if not lens or owner is None:
             return 0.0
-        if isinstance(owner, dict):
-            root = self._coal_root(owner)
-        else:                                         # an electric mine's fuel belt: whatever feeds that
-            feed = next((q for q in self.links if q.get("to_site") == getattr(owner, "id", None)
-                         and q.get("item") == item and (q.get("port") or {}).get("fuel")
-                         and q.get("boost_into") is None), None)
-            root = self._coal_root(feed)
+        root = self._owner_root(owner, item)
         return float(lens.get((item, tuple(root))) or 0) if root is not None else 0.0
+
+    def _owner_root(self, owner, item: str) -> tuple | None:
+        """The source of a belt that may be tapped: a link, a site's line, or an electric mine's fuel belt."""
+        return self._coal_root(owner if isinstance(owner, dict) else self._fuel_feed(getattr(owner, "id", None), item))
 
     def _tap_fits(self, budget: dict, root: tuple | None, need: float, item: str, memo: dict) -> bool:
         """May one more port tap the belt network of root? When its source has the flow left (_fits), or when
@@ -7077,7 +7110,8 @@ class Crew:
                     or ln.get("boost_into") is not None or ln.get("kind") == "trunk"
                     or self._link_tap_count(ln) >= self.LINK_TAPS):
                 continue
-            if not self._tap_fits(budget, self._coal_root(ln), need, item, memo):
+            root = self._coal_root(ln)                # none: nothing feeds it, or only the port's own belt (a circle)
+            if root is None or not self._tap_fits(budget, root, need, item, memo):
                 continue
             out += [(s[1], ln) for s in ln.get("steps", [])[:-1] if s[0] == "belt"]
         for site, ln in self.lines(item):             # a line lends an inserter's worth to each tap
@@ -7091,8 +7125,7 @@ class Crew:
                 if s is consumer or s.params.get("fuel") != "belt" or not any(
                         pt.get("fed") for pt in s.params.get("ports", [])):
                     continue
-                feed = next((q for q in self.links if q.get("to_site") == s.id and q["item"] == "coal"
-                             and q["port"].get("fuel") and q.get("boost_into") is None), None)
+                feed = self._fuel_feed(s.id, "coal")
                 if feed is not None and not self._tap_fits(budget, self._coal_root(feed), need, item, memo):
                     continue
                 out += [((math.floor(x), math.floor(y)), s) for name, x, y, _ in s.entities if name == "transport-belt"]

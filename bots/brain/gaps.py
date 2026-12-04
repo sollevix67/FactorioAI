@@ -125,8 +125,9 @@ LOOK_RADIUS = 44              # one look's radius: inside the level's observe ra
 def _windows(tiles: list[Tile], r: int = LOOK_RADIUS) -> list[tuple[float, float, int, list[Tile]]]:
     """Tiles split into square windows that one look each covers: (x, y, radius, tiles), nearest-first order is the
     caller's. A long bus line is many windows (run 20261201-132334: one look at the gear line was refused as "too
-    big", every audit gave up, and a hole cut red science off for 170 minutes)."""
-    side = 2 * r - 8
+    big", every audit gave up, and a hole cut red science off for 170 minutes). A look is a circle: the window's corners lie
+    inside it (corner poles were called missing for good)."""
+    side = int((r - 2) * math.sqrt(2))
     cells: dict[tuple[int, int], list[Tile]] = {}
     for t in tiles:
         cells.setdefault((math.floor(t[0] / side), math.floor(t[1] / side)), []).append(t)
@@ -134,8 +135,7 @@ def _windows(tiles: list[Tile], r: int = LOOK_RADIUS) -> list[tuple[float, float
     for ts in cells.values():
         xs, ys = [t[0] for t in ts], [t[1] for t in ts]
         cx, cy = (min(xs) + max(xs)) / 2 + 0.5, (min(ys) + max(ys)) / 2 + 0.5
-        rad = int(max(max(xs) - min(xs), max(ys) - min(ys)) / 2) + 4
-        out.append((cx, cy, min(rad, r + 4), ts))
+        out.append((cx, cy, math.ceil(math.hypot(max(xs) - min(xs), max(ys) - min(ys)) / 2) + 1, ts))
     return out
 
 

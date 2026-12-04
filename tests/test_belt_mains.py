@@ -233,3 +233,39 @@ def test_a_merge_relink_replaces_the_own_belt_by_a_branch_off_the_main():
 def test_a_merge_is_not_counted_as_a_relink_of_unknown_cause():
     from brain.agenda import Agenda
     assert Agenda.relink_capped(Agenda.__new__(Agenda), {"do": "relink", "site": 3, "merge": True}) is None
+
+def _circle():
+    """Boiler b1's belt taps furnace row m's fuel belt, and m's belt taps b1's: no coal anywhere in it."""
+    w = GridWorld()
+    crew = _link_crew(w)
+    m = crew.base.add(Site("electric_mine", {"resource": "iron-ore", "fuel": "belt", "ports": [
+        {"item": "coal", "end": [0, 9], "approach": [0, 8], "fuel": True, "per_minute": 8, "fed": [5, 0]}]}, (0, 10)))
+    b = crew.base.add(Site("steam_power", {"engines": 2}, (20, 0)))
+    link = lambda to, y, n, **k: {"to_site": to, "item": "coal", "kind": "item", "source": (0, y), "belts": n,
+                                  "entities": [], "steps": [("belt", (x, y), "east") for x in range(n)],
+                                  "port": {"item": "coal", "end": [n, y], "approach": [n - 1, y], "fuel": True,
+                                           "per_minute": 8}, **k}
+    first = link(b.id, 0, 19, tap_site=m.id)
+    crew.links += [first, link(m.id, 5, 7, tap_of=first)]
+    return crew, m, b
+
+
+def test_a_belt_that_nothing_feeds_is_never_tapped():
+    crew, m, b = _circle()
+    crew.links.pop()                                  # the row's own coal link came down with its source
+    assert crew._belt_taps("coal", m, 8) == []        # before: the boiler's belt, which takes its coal from the row
+
+
+def test_belts_that_feed_each_other_in_a_circle_are_taken_up_and_linked_afresh():
+    crew, m, b = _circle()
+    crew._unlink = lambda q: crew.links.remove(q)
+    assert "circle" in crew.expire_gone()[0]
+    assert [q["to_site"] for q in crew.links] == [b.id]        # the short one went; a real source may feed the row
+    assert crew.expire_gone() == []
+
+
+def test_a_short_chain_is_never_boosted_from_its_own_belts():
+    crew, b, port = _iron_scene()
+    crew._source_rate = lambda root, item: 5.0        # its ports take 10
+    crew._tap_fits = lambda *a: True
+    assert crew._belt_taps("iron-plate", b, 5) and crew._boost_taps("iron-plate", (-1.5, 0.5), b) == []

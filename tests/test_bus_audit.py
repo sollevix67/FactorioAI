@@ -1,6 +1,7 @@
 """Holes in the floorplan's bus are found from the plan (run 20261130-150303: a gap in the bus's iron line to the gear
 factory, its port counted as fed, red science starved for gears)."""
 
+import math
 from types import SimpleNamespace
 
 from brain import gaps, zones
@@ -47,7 +48,7 @@ def test_an_unfed_port_is_left_to_the_link_step(monkeypatch):
 def test_a_long_line_is_looked_at_in_windows_inside_the_observe_radius():
     """Run 20261201-132334: the look at the gear line (300 tiles) was one observe, refused as too big, so the audit
     never ran and a missing underground starved red science for 170 minutes."""
-    tiles = [(-38, y) for y in range(-100, 200)] + [(x, 200) for x in range(-38, 100)]
+    tiles = [(-38, y) for y in range(-100, 200)] + [(x, 200 - x) for x in range(-38, 100)]
     looks = []
 
     def observe(r, x, y, **k):
@@ -57,8 +58,8 @@ def test_a_long_line_is_looked_at_in_windows_inside_the_observe_radius():
     ents, seen = gaps.look_tiles(crew, tiles)
     assert seen == set(tiles)
     assert len(looks) > 1 and all(r <= 48 for r, _, _ in looks)
-    for t in tiles:                                    # every tile inside some look
-        assert any(max(abs(t[0] + 0.5 - x), abs(t[1] + 0.5 - y)) <= r for r, x, y in looks)
+    for t in tiles:                                    # every tile inside some look, which is a circle
+        assert any(math.dist((t[0] + 0.5, t[1] + 0.5), (x, y)) <= r for r, x, y in looks)
 
 
 def test_the_whole_bus_check_finds_a_missing_piece_far_down_a_laid_line(monkeypatch):
