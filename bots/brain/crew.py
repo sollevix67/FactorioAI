@@ -3616,7 +3616,7 @@ class Crew:
         cur = (self.w.research or {}).get("current")
         dry = [i["name"] for i in (self.kn.techs.get(cur) or {}).get("unit_ingredients", [])
                if not self._pack_flows(i["name"])]
-        if not dry or not self.research_stall():
+        if not dry:                                    # no stall clock: one blue pack in 5 minutes kept resetting it
             return None
         pick = self.auto_research(exclude={cur}, look=True)
         if not pick:

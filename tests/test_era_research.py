@@ -143,10 +143,7 @@ def test_labs_do_not_stand_on_a_tech_whose_pack_does_not_come(monkeypatch):
     crew.base.add(Site("factory", {"item": RED}, (20, 0), health={"full_output": 8}))
     crew.kn.researched |= {"chemical-science-pack"}
     crew.w.research = {"current": "production-science-pack", "progress": 0.02}
-    crew._progress, now = None, [100.0]
-    crew._minute, crew.w.now_tick = (lambda: now[0]), (lambda: int(now[0] * 3600))
-    assert crew.research_road_check() is None and not asked                     # just started: no stall yet
-    now[0] = 108.0
+    crew._minute = lambda: 100.0
     pick = crew.research_road_check()
     assert pick and BLUE not in {i["name"] for i in crew.kn.techs[pick]["unit_ingredients"]}
     assert asked[-1]["technologies"] == [pick, "production-science-pack"]
