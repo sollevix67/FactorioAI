@@ -89,6 +89,13 @@ def test_oil_slots_are_sized_for_the_final_era_and_the_zone_designs_clean():
     assert {spec.product for spec, _, _ in zone.blocks} == {"petroleum-gas", "plastic-bar", "sulfur"}
     assert sorted((t.item, t.io) for t in zone.terms) == [("coal", "sink"), ("plastic-bar", "src"), ("sulfur", "src")]
     assert zone.pump is not None and zone.field.wells
+    # no long fence of pipe: the crew walks across between underground ends
+    from brain.oil_zone import SINK_MIN
+    pipes = {e.tile for e in zone.entities + zone.field.entities if e.kind == "pipe"}
+    for dx, dy in ((1, 0), (0, 1)):
+        for x, y in pipes:
+            run = [(x + k * dx, y + k * dy) for k in range(3 * SINK_MIN)]
+            assert not set(run) <= pipes, run[0]
     # nothing of it on our buildings, the start yard's ore or another corridor's ground
     ents = zone.all_entities()
     tiles = [t for e in ents for t in e.tiles]

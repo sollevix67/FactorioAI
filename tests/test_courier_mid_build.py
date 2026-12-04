@@ -140,3 +140,22 @@ def test_stalled_research_takes_packs_from_output_chests_mid_build_even_with_an_
     c.w.research = {"current": "t", "progress": 0.5}
     c.cell_stock = {"chemical-science-pack": 30}
     assert not f._labs_starving()                                 # it moved again
+
+
+def test_a_failed_patrol_step_never_keeps_the_labs_from_their_research():
+    """Run 20261204-002848: a look out of range ended every patrol before the labs: nothing was researched for 110
+    minutes, and red and green science backed up to a halt."""
+    from types import SimpleNamespace
+
+    from brain.crew import Foreman
+    from brain.world import BuildError
+
+    def far(*a):
+        raise BuildError("observe failed: out_of_range")
+    done = []
+    f = Foreman(SimpleNamespace(w=SimpleNamespace(speed=1.0, activity="", doing=lambda *a: None, foreman=lambda *a: None),
+                                ensure_space=lambda: None, courier=lambda: None, checkpoint=lambda: None))
+    f._coal = f._rewire = f._audit_links = f._crew_boxes = f._spares = lambda *a: None
+    f._sites, f._labs, f.last = far, lambda hard: done.append("labs"), -1e9
+    f.patrol(force=True)
+    assert done == ["labs"]

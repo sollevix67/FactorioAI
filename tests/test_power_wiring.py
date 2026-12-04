@@ -85,6 +85,7 @@ class GridCrew:
     short_note = Crew.short_note
     _off_grid_anchors = Crew._off_grid_anchors
     _cover_unpowered = Crew._cover_unpowered
+    _join_island, pole_kinds = Crew._join_island, Crew.pole_kinds
     _pole_freer, line_heads, lines, _own_slot = Crew._pole_freer, Crew.line_heads, Crew.lines, Crew._own_slot
 
     def __init__(self, base, statuses, networks):
@@ -113,6 +114,9 @@ class GridCrew:
         pass
 
     def make(self, items):
+        pass
+
+    def make_for(self, items):
         pass
 
 
@@ -170,3 +174,47 @@ def test_capacity_counts_only_engines_that_feed_the_grid():
     new.powered = True
     new.health = {UNPLUGGED: 1, "working": 2}
     assert crew.power_status()["capacity_kw"] == 1800            # one of its two engines is unplugged
+
+
+def test_a_pole_with_all_its_wires_taken_gets_a_way_around_it():
+    """Run 20261204-002848: the oil field's poles stood in reach of the grid's, but the pole in between had its 5
+    wires; every connect placed nothing and the field stayed dark."""
+    base = Base()
+    crowd = [(0, 0), (6, 0), (4, 1), (4, -1), (3, 1), (3, -1), (2, 8)]
+    base.add(Site("steam_power", {"engines": 1}, (0, 0), poles=crowd, powered=True))
+    base.power_pole = (0, 0)
+    field = base.add(Site("poles", {}, (20, 0), poles=[(12, 0), (19, 0)], powered=False))
+    crew = GridCrew(base, {}, {**{q: 2 for q in crowd}, (12, 0): 42, (19, 0): 42})
+
+    def place(name, x, y, d, tiles):                          # the game: only (2, 8) has a wire left
+        crew.placed.append(tiles)
+        t = next(iter(tiles))
+        near = [q for q in crew.networks if q != (6, 0) and math.dist(q, t) <= 7.5]
+        ids = {crew.networks[q] for q in near}
+        crew.networks[t] = 2 if 2 in ids else 42
+        if len(ids) > 1:
+            crew.networks.update({q: 2 for q, n in list(crew.networks.items()) if n == 42})
+    crew.w.place = place
+    assert crew._join_island(field, lambda t: True)
+    assert crew.networks[(19, 0)] == 2 and len(crew.placed) <= 4
+
+
+def test_a_wide_site_is_looked_at_all_over():
+    """One look at the middle of a bus or an oil field saw none of its poles: it was never called powered."""
+    looks = []
+
+    def observe(radius, x, y, include, names):
+        looks.append((x, y))
+        return {"entities": [{"name": "small-electric-pole", "x": px + 0.5, "y": py + 0.5, "network": 2}
+                             for px, py in ((0, 0), (300, 0)) if math.dist((px, py), (x, y)) <= radius]}
+    crew = SimpleNamespace(w=SimpleNamespace(pos=(150, 0), observe_range=256, observe=observe))
+    crew._observe_at = lambda pts, names: Crew._observe_at(crew, pts, names)
+    assert Crew.pole_networks(crew, [(0, 0), (300, 0)]) == {(0, 0): 2, (300, 0): 2}
+    assert len(looks) == 2
+
+
+def test_medium_poles_nine_tiles_apart_are_one_group():
+    from brain.crew import _pole_groups
+    from brain.power import wires
+    poles = {(0, 0): "medium-electric-pole", (9, 0): "medium-electric-pole", (18, 0): "small-electric-pole"}
+    assert [len(g) for g in _pole_groups(poles, joined=wires(poles))] == [2, 1]

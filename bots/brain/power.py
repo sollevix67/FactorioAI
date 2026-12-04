@@ -15,15 +15,51 @@ import math
 Tile = tuple[int, int]
 REACH = 7.0          # small pole wire reach is 7.5 tiles; keep a margin for tile-centre rounding
 MEDIUM_REACH = 8.5   # medium pole: 9 tiles
+WIRE = {"small-electric-pole": 7.5, "medium-electric-pole": 9.0, "big-electric-pole": 29.0}   # wire reach by pole
+MAX_WIRES = 5        # the game's most wires on one pole: a pole in a crowd takes no more
+
+
+def wires(poles: dict[Tile, str]) -> dict[Tile, list[Tile]]:
+    """The standing poles ({tile: kind}) within wire reach of each other. Nearly always wired: a pole that has its
+    MAX_WIRES already is not (Crew._join_island finds that)."""
+    cells: dict[Tile, list[Tile]] = {}
+    for t in poles:
+        cells.setdefault((t[0] // 30, t[1] // 30), []).append(t)
+    out: dict[Tile, list[Tile]] = {}
+    for t, kind in poles.items():
+        cx, cy = t[0] // 30, t[1] // 30
+        out[t] = [q for i in (-1, 0, 1) for j in (-1, 0, 1) for q in cells.get((cx + i, cy + j), ())
+                  if q != t and math.dist(q, t) <= min(WIRE.get(kind, REACH), WIRE.get(poles[q], REACH))]
+    return out
+
+
+def wire_path(starts, goal: Tile, joined: dict[Tile, list[Tile]]) -> list[Tile] | None:
+    """Standing poles from one of `starts` to `goal`, each within wire reach of the next. None: no such path."""
+    prev: dict[Tile, Tile | None] = {tuple(s): None for s in starts}
+    todo = list(prev)
+    for t in todo:
+        if t == goal:
+            path = []
+            while t is not None:
+                path.append(t)
+                t = prev[t]
+            return path[::-1]
+        for q in joined.get(t, ()):
+            if q not in prev:
+                prev[q] = t
+                todo.append(q)
+    return None
 
 
 def route_poles(starts: list[Tile], anchors: list[Tile], existing: set[Tile], free, margin: int = 12,
-                reach: float = REACH, max_nodes: int = 60000, old_reach: float | None = None) -> list[Tile] | None:
+                reach: float = REACH, max_nodes: int = 60000, old_reach: float | None = None,
+                joined: dict[Tile, list[Tile]] | None = None) -> list[Tile] | None:
     """New pole tiles (in order from the site) that join `starts` to any of `anchors`; [] if already joined.
 
     existing: tiles with a pole on them already (free hops). free(t): may a new pole go on tile t.
     reach: wire reach between two new poles; old_reach: between a new pole and one that stands already (a wire
     spans the shorter reach of its two poles: medium poles 9 tiles apart, but 7.5 to a small one).
+    joined: standing poles wired to each other over more than that (wires()).
     Returns None if there is no way within the search box."""
     starts, anchors = [tuple(s) for s in starts], {tuple(a) for a in anchors}
     if not starts or not anchors:
@@ -82,4 +118,8 @@ def route_poles(starts: list[Tile], anchors: list[Tile], existing: set[Tile], fr
             if ng < best.get(n, math.inf):
                 best[n], prev[n] = ng, t
                 heapq.heappush(heap, (ng + h(n), ng, n))
+        for n in (joined or {}).get(t, ()):
+            if n in existing and g < best.get(n, math.inf):
+                best[n], prev[n] = g, t
+                heapq.heappush(heap, (g + h(n), g, n))
     return None

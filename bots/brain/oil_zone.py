@@ -294,6 +294,42 @@ def _slot_orders(fp0, k: int) -> list:
     return out
 
 
+SINK_MIN = 8               # a straight pipe at least this long goes underground
+
+
+def sink_pipes(zone) -> None:
+    """Long straight pipes go underground in pairs: the character walks between them, and it takes fewer pieces. Run
+    20261204-045034: the 295-tile crude pipe fenced the crew off the base for good."""
+    from atlas.design.fluid_drc import machine_conns
+    from atlas.design.model import E, opposite
+    from atlas.layout.oilzone import PTG, PTG_REACH
+    ents = zone.all_entities()
+    pipes = {e.tile for e in ents if e.kind == "pipe"}
+    busy = {t for e in ents if e.name in ("pumpjack", "oil-refinery", "chemical-plant")     # machines open onto these
+            for _, t, _, _ in machine_conns(e)}
+    busy |= {(e.x + dx, e.y + dy) for e in ents if e.kind in ("ptg", "pump")
+             for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0))}
+    for lst in [zone.entities] + ([zone.field.entities] if zone.field is not None else []):
+        own = {e.tile: e for e in lst if e.kind == "pipe"}
+        for (dx, dy), ahead in (((1, 0), "east"), ((0, 1), "south")):
+            def straight(t):                        # pipes before and after it, nothing at its sides
+                return t in own and t not in busy and {(t[0] - dx, t[1] - dy), (t[0] + dx, t[1] + dy)} <= pipes                     and not {(t[0] - dy, t[1] - dx), (t[0] + dy, t[1] + dx)} & pipes
+            for t in sorted(own):
+                if t not in own or not straight(t) or straight((t[0] - dx, t[1] - dy)):
+                    continue
+                run = [t]
+                while straight((run[-1][0] + dx, run[-1][1] + dy)):
+                    run.append((run[-1][0] + dx, run[-1][1] + dy))
+                if len(run) < SINK_MIN:
+                    continue
+                while len(run) >= 4:
+                    part, run = run[:PTG_REACH + 1], run[PTG_REACH + 1:]
+                    for q in part:
+                        lst.remove(own.pop(q))
+                        pipes.discard(q)
+                    lst += [E(PTG, *part[0], 1, 1, opposite(ahead), "ptg"), E(PTG, *part[-1], 1, 1, ahead, "ptg")]
+
+
 def design_oil(z, kit=None, world=None, base=None, terms=None, fresh: bool = False):
     """The oil zone for the zones' oil corridor and slots (an atlas OilZone), sized to FINAL_ERA's oil blocks, or
     None when there is none or it is not clean (zone.problems or zone.check(); why in z.oil_why). Cached on the
@@ -330,6 +366,8 @@ def design_oil(z, kit=None, world=None, base=None, terms=None, fresh: bool = Fal
                     why = "no crude field known for the oil corridor"
                     break
                 got = _build(fp, fid, specs, terms, kit, set(free_w), order=order)
+                if not got.problems:
+                    sink_pipes(got)
                 errs = list(got.problems) or got.check()
                 if errs:
                     why = why or errs[0]

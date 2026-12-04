@@ -28,10 +28,11 @@ from contextlib import contextmanager
 
 from arena_sdk import ArenaError
 
+from .gaps import _windows
 from .knowledge import PLATES, SMELTED
 from .mall import MALL_ITEMS
 from .modules import ELECTRIC, GENERATORS, MODULES, UNPLUGGED, Base, Site, coal_belts_ready, lines_ready
-from .power import MEDIUM_REACH, REACH, route_poles
+from .power import MAX_WIRES, MEDIUM_REACH, REACH, WIRE, route_poles, wire_path, wires
 from .upkeep import ORE_LOOK_MIN
 from .world import BuildError, FreeWorld, Preempted
 
@@ -3474,6 +3475,11 @@ class Crew:
         made |= {p for s in self.base.sites if s.kind in ("factory", "workshop")
                  for p in [(s.params or {}).get("item")] + list((s.params or {}).get("bus_out") or ())
                  if str(p or "").endswith("science-pack") and self.makes(p)}
+        # ... and has made at least one: the blue factory stood unpowered while the labs waited for its packs with
+        # advanced-material-processing-2 in hand (run 20261204-002848)
+        stats = (getattr(self.w, "stats", None) or {}).get("items")
+        if stats:
+            made = {p for p in made if (stats.get(p) or {}).get("made", 0) > 0}
         # only the floorplan era's road while its science is not automated (era_research; run 4f7178 spent the
         # packs on modules, battery and concrete while blue waited)
         from .era_research import hold
@@ -4377,6 +4383,13 @@ class Crew:
             poles |= {tuple(q) for q in s.poles}
         return poles
 
+    def pole_kinds(self) -> dict[tuple[int, int], str]:
+        """Every pole we know of by its tile, with its kind (a wire's reach depends on it)."""
+        out = {(math.floor(e[1]), math.floor(e[2])): e[0] for s in self.base.sites for e in s.entities if e[0] in WIRE}
+        for s in self.base.sites:                             # (a big pole's site.poles tile is its top left one)
+            out.update({tuple(q): POLE for q in s.poles if tuple(q) not in out and (q[0] + 1, q[1] + 1) not in out})
+        return out
+
     def connect(self, site: Site) -> str:
         """Wire a site to the power network: the cheapest bridge over poles that already stand, then a check."""
         with self.w.step("connect"):
@@ -4429,10 +4442,11 @@ class Crew:
         if not net:
             net = set(anchors)
         path: list = []
-        for group in sorted(_pole_groups(site.poles), key=lambda g: min(math.dist(a, q) for a in net for q in g)):
+        joined = wires(self.pole_kinds())
+        for group in sorted(_pole_groups(site.poles, joined=joined), key=lambda g: min(math.dist(a, q) for a in net for q in g)):
             if net & set(group):
                 continue
-            hop = route_poles(group, list(net), self.existing_poles() | set(path), free)
+            hop = route_poles(group, list(net), self.existing_poles() | set(path), free, joined=joined)
             if hop is None:
                 # a far group (an oil field): poles may only stand on ground we have seen, so look along the line
                 # to the network first (remote looks, walking where they do not reach), then route again
@@ -4455,11 +4469,11 @@ class Crew:
                 kind = self._line_pole(math.dist(a, s0))
                 reach = {"reach": MEDIUM_REACH, "old_reach": REACH} if kind == MEDIUM_POLE else {}
                 hop = route_poles(group, list(net), self.existing_poles() | set(path), free, margin=24,
-                                  max_nodes=150000, **reach)
+                                  max_nodes=150000, joined=joined, **reach)
                 if hop is None and kind == MEDIUM_POLE:     # the longer reach found nothing either: small ones
                     kind = POLE
                     hop = route_poles(group, list(net), self.existing_poles() | set(path), free, margin=24,
-                                      max_nodes=150000)
+                                      max_nodes=150000, joined=joined)
             else:
                 kind = POLE
             if hop is None:
@@ -4481,6 +4495,12 @@ class Crew:
             net |= set(group) | set(hop)
         time.sleep(1.0 / self.w.speed)                       # let the game update the machines' status
         site.powered = self.check_power(site) if site.electric or site.kind == "steam_power" else True
+        if not site.powered:
+            bridge = self._join_island(site, free)           # poles side by side that the game left unwired
+            if bridge:
+                path += bridge
+                time.sleep(1.0 / self.w.speed)
+                site.powered = self.check_power(site)
         covered = 0
         if not site.powered and site.kind != "steam_power":
             covered = self._cover_unpowered(site)            # machines outside every pole's supply area
@@ -4504,6 +4524,63 @@ class Crew:
             (f", {covered} pole(s) for machines no pole reached" if covered else "") + \
             (self.short_note() if site.kind != "steam_power" else "")
         return (f"powered with {len(path)} new pole(s)" if path else "powered over existing poles") + extra
+
+    def _join_island(self, site: Site, free) -> list:
+        """The site's poles stand within wire reach of the grid's and the game still keeps them apart: a pole takes
+        MAX_WIRES wires, and the one in between had them all. The break is found along the standing poles to the
+        grid (the game's network ids), and new poles join both sides where poles have wires left. Returns them.
+        Run 20261204-002848: one such pole kept the oil field and an iron outpost dark for good ("placed 0 poles")."""
+        grid = self.base.power_pole
+        if grid is None:
+            return []
+        main = self.pole_networks([grid]).get(tuple(grid))
+        ids = self.pole_networks(site.poles)
+        off = {q: n for q, n in ids.items() if n is not None and n != main}
+        if main is None or not off:
+            return []
+        kinds = self.pole_kinds()
+        joined = wires(kinds)
+        line = wire_path(off, tuple(grid), joined)
+        if line is None:
+            return []
+        lo, hi = 0, len(line) - 1                             # line[lo] is off the grid, line[hi] on it
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            if self.pole_networks([line[mid]]).get(line[mid]) == main:
+                hi = mid
+            else:
+                lo = mid
+        near = self.pole_networks([q for q in kinds if math.dist(q, line[hi]) <= 24])
+        crowd = {q: len(joined.get(q, ())) for q in near}         # at most this many wires: the emptiest go first
+        sparse = lambda t: free(t) and sum(math.dist(q, t) <= WIRE[POLE] for q in near) <= MAX_WIRES
+        placed: list = []
+        for _ in range(3):
+            sides = []
+            for nets in (set(off.values()), {main}):
+                side = sorted((q for q in near if near[q] in nets and q in crowd), key=crowd.get)
+                sides.append([q for q in side if crowd[q] < MAX_WIRES] or side[:3])
+            hop = route_poles(*sides, set(), sparse, margin=10)
+            if not hop:
+                break
+            self.make_for({POLE: len(hop)})
+            self.w.recorder = site.entities
+            try:
+                for t in hop:
+                    self.w.place(POLE, t[0] + 0.5, t[1] + 0.5, "north", {t})
+                    site.poles.append(t)
+                    placed.append(t)
+            finally:
+                self.w.recorder = None
+            now = self.pole_networks([line[0], *hop])
+            if now.get(line[0]) == main or len(set(now.values())) == 1:
+                break
+            for q in near:                                    # these took no wire either: others next
+                if any(math.dist(q, t) <= WIRE[POLE] for t in (hop[0], hop[-1])):
+                    crowd.pop(q, None)
+        if placed:
+            self.foreman.note(f"site {site.id}: {len(placed)} pole(s) at {placed[0]} join it to the grid (the pole in "
+                              f"between had its {MAX_WIRES} wires)")
+        return placed
 
     def _off_grid_anchors(self, site: Site, anchors) -> set:
         """Anchor poles near the site that the game puts on another network than the grid's first pole: our
@@ -4701,19 +4778,24 @@ class Crew:
                 "machines): it runs slowly until more power is built")
 
     def pole_networks(self, tiles) -> dict[tuple[int, int], int | None]:
-        """The game's electric network id of the poles on these tiles (one observe around them)."""
-        tiles = [tuple(t) for t in tiles]
-        if not tiles:
-            return {}
-        cx = sum(t[0] for t in tiles) / len(tiles) + 0.5
-        cy = sum(t[1] for t in tiles) / len(tiles) + 0.5
-        radius = min(32, max(4, int(max(math.dist((t[0] + 0.5, t[1] + 0.5), (cx, cy)) for t in tiles)) + 3))
-        if math.dist((cx, cy), self.w.pos) > 60:
-            self.w.near(cx, cy, dist=20)
-        d = self.w.observe(radius, x=cx, y=cy, include=["entities"], names=list(POLES))
-        want = set(tiles)
-        return {(math.floor(e["x"]), math.floor(e["y"])): e.get("network") for e in d.get("entities") or []
+        """The game's electric network id of the poles on these tiles (one observe per window of them)."""
+        want = {tuple(t) for t in tiles}
+        return {(math.floor(e["x"]), math.floor(e["y"])): e.get("network") for e in self._observe_at(want, list(WIRE))
                 if (math.floor(e["x"]), math.floor(e["y"])) in want}
+
+    def _observe_at(self, points, names: list[str], walk: bool = True) -> list[dict]:
+        """The entities of these kinds around the points, however far apart those are: one observe per window (a
+        window out of range is walked to, or left out without `walk`). One look at the middle of a bus or an oil field
+        saw none of its poles, so it was never called powered."""
+        out: list[dict] = []
+        for cx, cy, radius, _ in _windows(list(points)):
+            if math.dist((cx, cy), self.w.pos) > max(0, getattr(self.w, "observe_range", 60) - 2):
+                if not walk:
+                    continue
+                self.w.near(cx, cy, dist=20)
+            out += self.w.observe(max(4, radius), x=cx, y=cy, include=["entities"],
+                                  names=names[:20]).get("entities") or []
+        return out
 
     def _plug_generators(self, site: Site) -> int:
         """A pole beside every engine of the station that no pole reaches, within wire reach of one of its poles
@@ -4749,14 +4831,9 @@ class Crew:
         return done
 
     def look(self, site: Site, names: list[str]) -> dict[tuple[float, float], str]:
-        """Status of the site's own buildings of these kinds, by position (one observe, remote when in range)."""
-        cx, cy = site.centre
+        """Status of the site's own buildings of these kinds, by position (remote when in range)."""
         own = {(e[1], e[2]) for e in site.entities if e[0] in names}
-        radius = min(32, max(6, int(max((math.dist((x, y), (cx, cy)) for x, y in own), default=0)) + 3))
-        if math.dist((cx, cy), self.w.pos) > 60:
-            self.w.near(cx, cy, dist=20)
-        d = self.w.observe(radius, x=cx, y=cy, include=["entities"], names=names[:20])
-        return {(e["x"], e["y"]): e.get("status", "") for e in d.get("entities") or [] if (e["x"], e["y"]) in own}
+        return {(e["x"], e["y"]): e.get("status", "") for e in self._observe_at(own, names) if (e["x"], e["y"]) in own}
 
     # =============================================================== removal
     SOLE_MAKER = "it is the only site making"
@@ -9189,15 +9266,17 @@ def heal_powered(s: Site) -> None:
         s.powered = True
 
 
-def _pole_groups(poles, reach: float = 7.0) -> list[list[tuple[int, int]]]:
-    """A site's poles split into groups that wire to each other (small pole reach 7.5)."""
+def _pole_groups(poles, reach: float = 7.0, joined: dict | None = None) -> list[list[tuple[int, int]]]:
+    """A site's poles split into groups that wire to each other (small pole reach 7.5; `joined`: poles with a longer
+    reach, power.wires)."""
     left = [tuple(p) for p in dict.fromkeys(tuple(q) for q in poles)]
     out = []
     while left:
         group = [left.pop(0)]
         k = 0
         while k < len(group):
-            near = [q for q in left if math.dist(q, group[k]) <= reach]
+            far = (joined or {}).get(group[k], ())
+            near = [q for q in left if math.dist(q, group[k]) <= reach or q in far]
             for q in near:
                 left.remove(q)
             group += near
@@ -9256,37 +9335,37 @@ class Foreman:
         before = w.activity
         w.doing(f"foreman: urgent upkeep while building {self.busy}" if lean
                 else "foreman patrol: coal, fuel, power, labs")
+        def courier():
+            self.last_courier = self.crew.courier() or self.last_courier
+
+        def lean_labs():
+            # one call, no walking: labs left idle through back-to-back builds sat empty for 35+ game
+            # minutes (run 20261119-202811), since only the full patrol queued research
+            self._keep_labs_busy(quiet=True)
+            if self._labs_starving():
+                # labs out of packs while the crew holds some: the trip is worth it even mid-build. Run
+                # 20261125-184025: 20 red packs on hand, logistics at 0% for 15 minutes, every patrol lean
+                self._labs(False)
+
+        steps = [("coal", lambda: self._coal(lean)), ("coal", self.crew.ensure_space),
+                 ("sites", lambda: self._sites(lean))]
+        steps += [("labs", lean_labs), ("courier", self._lean_courier)] if lean else             [("power", self._rewire), ("labs", lambda: self._labs(feed_hard)), ("links", self._audit_links),
+             ("links", self._crew_boxes), ("courier", courier), ("spares", self._spares)]
         try:
-            w.foreman("coal")
-            self._coal(lean)
-            self.crew.ensure_space()
-            w.foreman("sites")
-            self._sites(lean)
-            if lean:
-                # one call, no walking: labs left idle through back-to-back builds sat empty for 35+ game
-                # minutes (run 20261119-202811), since only the full patrol below queued research
-                w.foreman("labs")
-                self._keep_labs_busy(quiet=True)
-                if self._labs_starving():
-                    # labs out of packs while the crew holds some: the trip is worth it even mid-build. Run
-                    # 20261125-184025: 20 red packs on hand, logistics at 0% for 15 minutes, every patrol lean
-                    self._labs(False)
-                w.foreman("courier")
-                self._lean_courier()
-            else:
-                w.foreman("power")
-                self._rewire()
-                w.foreman("labs")
-                self._labs(feed_hard)
-                w.foreman("links")
-                self._audit_links()
-                self._crew_boxes()
-                w.foreman("courier")
-                done = self.crew.courier()
-                if done:
-                    self.last_courier = done
-                w.foreman("spares")
-                self._spares()
+            for name, step in steps:
+                w.foreman(name)
+                self._guarded(step)
+        finally:
+            w.foreman(None)
+        w.doing(before)
+        self.crew.checkpoint()
+
+    def _guarded(self, step) -> None:
+        """One step of the patrol: what goes wrong in it never keeps the next ones from their turn. Run
+        20261204-002848: a look at a far outpost failed ("out of range"), which ended every patrol before the labs:
+        no research was queued for 110 minutes, and red and green science backed up to a halt."""
+        try:
+            step()
         except Preempted:                     # the supervisor's pause: let it reach the main loop, not a "crash"
             raise
         except BuildError as exc:
@@ -9297,10 +9376,6 @@ class Foreman:
             self.note(f"foreman refused: {exc.code}")
         except Exception as exc:  # noqa: BLE001 - upkeep must never stop the crew
             self.note(f"foreman crashed: {type(exc).__name__}: {str(exc)[:100]}")
-        finally:
-            w.foreman(None)
-        w.doing(before)
-        self.crew.checkpoint()
 
     def _lean_courier(self) -> str | None:
         """While a build runs: a short courier round (at most every COURIER_GAP_S, Crew.courier's own gap) to the
@@ -9490,13 +9565,17 @@ class Foreman:
             try:
                 cx, cy = s.centre
                 own = {(e[1], e[2]) for e in s.entities}
-                radius = min(32, max(6, int(max((math.dist((x, y), (cx, cy)) for x, y in own), default=0)) + 3))
+                radius = max(6, int(max((math.dist((x, y), (cx, cy)) for x, y in own), default=0)) + 3)
                 if far:
                     w.near(cx, cy, dist=20)
                 # a mine's ground too, now and then: the ore left under its drills says when to rebuild it
                 ground = s.kind in ("electric_mine", "burner_mine", "outpost") and                     self.crew._minute() - s.params.get("ore_look", -1e9) >= ORE_LOOK_MIN
-                d = w.observe(radius, x=cx, y=cy, include=["entities"] + (["resources"] if ground else []),
-                              names=names[:20])
+                if radius > 32 and not ground:            # an oil block with its far wells: looked at all over
+                    d = {"entities": self.crew._observe_at({(e[1], e[2]) for e in s.entities if e[0] in names}, names,
+                                                           walk=False)}
+                else:
+                    d = w.observe(min(32, radius), x=cx, y=cy, names=names[:20],
+                                  include=["entities"] + (["resources"] if ground else []))
                 if ground and "resources" in d:
                     s.params["ore_look"] = round(self.crew._minute(), 1)
             except BuildError:
