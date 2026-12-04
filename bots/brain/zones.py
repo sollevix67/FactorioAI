@@ -948,6 +948,10 @@ class Zones:
         self.__dict__.setdefault("_seg", {})
         for k, v in (("bus_tiles", set()), ("oil_tried", None), ("tried_open", None)):
             self.__dict__.setdefault(k, v)
+        try:
+            self._refresh()                  # what an older save kept free may be less than now
+        except Exception:  # noqa: BLE001 - a save without a floorplan yet
+            pass
 
     # ------------------------------------------------------------ queries (the hot path of world.free)
     @property
@@ -967,13 +971,13 @@ class Zones:
 
     def refused_slots(self) -> set[Tile]:
         """Reserved slot tiles: not even a belt or a pole may use them (corridors they may cross)."""
-        return self.__dict__.get("slot_only", set()) if ENABLED else set()
+        return (self.__dict__.get("slot_only", set()) | self.__dict__.get("mouths", set())) if ENABLED else set()
 
     def blocks_belt(self, t) -> bool:
         """Would a belt on this tile stand on a reserved slot (corridors are fine)?"""
         if not ENABLED or not self.block:
             return False
-        return (t[0], t[1]) in self.__dict__.get("slot_only", ())
+        return (t[0], t[1]) in self.__dict__.get("slot_only", ()) or (t[0], t[1]) in self.__dict__.get("mouths", ())
 
     def in_yard(self, t) -> bool:
         if self.yard is None:
@@ -1161,8 +1165,11 @@ class Zones:
         self._refresh()
 
     def _refresh(self) -> None:
-        """slot_only: where not even a belt or pole may go (the slots, and an open segment's planned bus)."""
+        """slot_only: where not even a belt or pole may go (the slots, and an open segment's planned bus). mouths: the
+        way into the bus head's spots, only for the belt each is for."""
         self.slot_only = (self.block - self.belt_ok) | (self.__dict__.get("bus_tiles") or set())
+        spine = (self.__dict__.get("corridors") or {}).get("spine")
+        self.mouths = head_mouths(spine) if self.block and getattr(spine, "path", None) else set()
 
     # ------------------------------------------------------------ the oil corridor, once crude is known
     def oil_snapshot(self, world, base) -> dict | None:
@@ -4654,9 +4661,6 @@ def update_head(crew, n: int, extra=()) -> list[str]:
     site = bus_site(crew, n)
     if site is None:
         return []
-    keepout = getattr(crew.w, "keepout", None)
-    if keepout is not None:
-        keepout |= head_mouths(z.corridors["spine"])
     laid = set(site.params.get("laid") or ())
     want = seg.demand(z.active_blocks(n, extra))
     planned = seg.demand([b for b in seg.blocks if b.ok and not b.growth])

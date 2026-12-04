@@ -3,6 +3,8 @@ really brings against what the era takes, fed or not; a short one gets its own f
 the head) when the spare sources cannot cover it, and a second trunk. Run 4f7178: the head's iron port counted as
 fed by one 37.5/min mine for 350 game minutes while the bus took 130/min."""
 
+import pickle
+
 from brain import zones
 from brain.modules import Base, Site
 from test_zones import bus_crew, fresh_zones
@@ -155,7 +157,9 @@ def test_the_heads_spots_for_later_eras_are_kept_free_from_the_start():
     crew = bus_crew(z, Base())
     site, _pt = _head(crew, z, seg)
     mouths = zones.head_mouths(z.corridors["spine"])
-    assert len(mouths) >= 4 * len(site.params["ports"]) and mouths <= set(crew.w.keepout)
+    assert all(z.blocks_belt(t) for t in mouths)
+    z = pickle.loads(pickle.dumps(z))                                # after a restart too
+    assert len(mouths) >= 4 * len(site.params["ports"]) and all(z.blocks_belt(t) for t in mouths)
     assert all({tuple(pt["end"]), tuple(pt["approach"])} <= mouths for pt in site.params["ports"])
 
 
