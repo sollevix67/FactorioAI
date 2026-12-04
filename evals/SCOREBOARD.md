@@ -7,11 +7,21 @@ Every minute is a game minute from the eval's start. "pass" = passes / evals.
 
 | batch (label @ commit) | date | boot | red-to-green | green-to-plastic | blue-chain | full |
 |---|---|---|---|---|---|---|
-| science-alive-4 @ e780f6f+ | 2026-12-03 | 0/2, dead 43.9 | 0/2, dead 100.6 | 0/3, dead 203.7 | 0/3, dead 226.7 |  |
-| science-alive-3 @ e0705db+ | 2026-12-03 | 0/2 | 0/2 | 0/3, dead 15.8 | 0/3, dead 57.7 |  |
-| science-alive-2 @ 2b85896+ | 2026-12-03 | 0/2 | 0/2, dead 100.5 | 0/3, dead 185 | 0/3, dead 225.9 |  |
-| bus-guard @ f462502+ | 2026-12-02 | 0/2 | 0/2, dead 127.2 | 0/3, dead 199.6 | 0/3, dead 183.9 |  |
-| baseline-1201 @ eb3a187+ | 2026-12-02 | 0/2, dead 13.3 | 0/2, dead 127.1 | 0/3, dead 197.2 | 0/3, dead 168.4 |  |
+| steady-bus-24 @ b6afb6a | 2026-12-04 |  |  |  | 0/1 |  |
+| steady-bus-23 @ fa6e742 | 2026-12-04 |  |  |  | 0/1 | 0/3, 0 pts |
+| steady-bus-22 @ c7c12a6 | 2026-12-04 |  |  |  | 0/3 |  |
+| steady-bus-20 @ edd1b12 | 2026-12-04 |  |  |  | 0/1, dead 28.7 |  |
+| steady-bus-19 @ 9c952a1 | 2026-12-04 |  |  |  | 0/2, dead 29.6 |  |
+| steady-bus-18 @ bd8b23b | 2026-12-04 |  |  |  | 0/3 |  |
+| steady-bus-17 @ ca149ea | 2026-12-04 |  |  |  | 0/2, dead 23.6 |  |
+| steady-bus-16 @ f508cc2 | 2026-12-04 |  |  |  | 0/1, dead 47.8 |  |
+| steady-bus-15 @ 0de455f | 2026-12-04 |  |  |  | 0/1 |  |
+| steady-bus-14 @ 638b188 | 2026-12-04 |  |  |  | 0/2 |  |
+| steady-bus-11 @ 0a6f890 | 2026-12-04 |  |  |  | 0/2, dead 17.4 |  |
+| steady-bus-10 @ 305d514 | 2026-12-04 |  |  |  | 0/4, dead 35.4 | 0/1, 1780 pts |
+| steady-ladder @ 305d514 | 2026-12-04 |  |  |  | 0/1, dead 93.6 |  |
+| steady-ladder @ 994727b | 2026-12-04 |  |  |  | 0/1, dead 229.2 |  |
+| steady-bus-9 @ 994727b | 2026-12-04 |  |  |  | 0/1 |  |
 
 ## Profile: full
 
@@ -31,28 +41,28 @@ Every minute is a game minute from the eval's start. "pass" = passes / evals.
 
 | started | scenario | where | profile | batch | status | pass | to target | end rates /min | dead min | failed-goal min | $ |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 2026-12-03T05:09 | blue-chain | plastics-148b5e | rules | science-alive-4 @ e780f6f+ | done | no |  | red 36.5, green 9.4 | red 31.1, green 65.8 | 31.0 | 0.0 |
-| 2026-12-03T05:09 | blue-chain | plastics-3682a2 | rules | science-alive-4 @ e780f6f+ | done | no |  | red 18.2, green 0, plastic-bar 8.8 | red 23.8, green 226.7 | 50.2 | 0.0 |
-| 2026-12-03T05:09 | blue-chain | plastics-d1de4b | rules | science-alive-4 @ e780f6f+ | done | no |  | red 0, green 0 | red 214.7, green 209.5 | 168.4 | 0.0 |
-| 2026-12-03T05:08 | green-to-plastic | green-148b5e | rules | science-alive-4 @ e780f6f+ | done | no |  | red 0, green 0 | red 122.1, green 107 | 57.2 | 0.0 |
-| 2026-12-03T05:08 | green-to-plastic | green-3682a2 | rules | science-alive-4 @ e780f6f+ | done | no |  | red 14.8, green 0 | red 10, green 93 | 82.9 | 0.0 |
-| 2026-12-03T05:08 | green-to-plastic | green-d1de4b | rules | science-alive-4 @ e780f6f+ | done | no |  | red 0, green 0 | red 203.7, green 187.5 | 123.9 | 0.0 |
-| 2026-12-03T05:07 | red-to-green | red-3682a2 | rules | science-alive-4 @ e780f6f+ | done | no |  | red 5.4, green 2.7 | red 29 | 10.4 | 0.0 |
-| 2026-12-03T05:07 | red-to-green | red-d1de4b | rules | science-alive-4 @ e780f6f+ | done | no | 38.8 | red 0, green 0.1 | red 100.6, green 77.9 | 21.1 | 0.0 |
-| 2026-12-03T05:07 | boot | seed 828074920 | rules | science-alive-4 @ e780f6f+ | done | no | 88.4 | red 14.2 | red 13.8 | 6.1 | 0.0 |
-| 2026-12-03T05:07 | boot | seed 315719412 | rules | science-alive-4 @ e780f6f+ | done | no | 143.4 | red 7.4 | red 43.9 | 5.4 | 0.0 |
-| 2026-12-03T04:29 | blue-chain | plastics-148b5e | rules | science-alive-3 @ e0705db+ | stopped | no |  | red 21, green 1.3 | green 24.8 | 0.0 | 0.0 |
-| 2026-12-03T04:28 | blue-chain | plastics-3682a2 | rules | science-alive-3 @ e0705db+ | stopped | no |  | red 19.3, green 0, plastic-bar 0 | red 12.3, green 57 | 10.0 | 0.0 |
-| 2026-12-03T04:28 | blue-chain | plastics-d1de4b | rules | science-alive-3 @ e0705db+ | stopped | no |  | red 4.7, green 14.8 | red 57.7, green 44.8 | 62.9 | 0.0 |
-| 2026-12-03T04:28 | green-to-plastic | green-148b5e | rules | science-alive-3 @ e0705db+ | stopped | no |  | red 19.8, green 21.2 | green 15.5 | 12.6 | 0.0 |
-| 2026-12-03T04:27 | green-to-plastic | green-3682a2 | rules | science-alive-3 @ e0705db+ | stopped | no |  | red 29.1, green 11.7 |  | 14.6 | 0.0 |
-| 2026-12-03T04:27 | green-to-plastic | green-d1de4b | rules | science-alive-3 @ e0705db+ | stopped | no |  | red 7.7, green 14.6 | red 15.8 | 51.8 | 0.0 |
-| 2026-12-03T04:27 | red-to-green | red-3682a2 | rules | science-alive-3 @ e0705db+ | stopped | no |  | red 11.6 |  | 3.6 | 0.0 |
-| 2026-12-03T04:26 | red-to-green | red-d1de4b | rules | science-alive-3 @ e0705db+ | stopped | no | 38.5 | red 22.7, green 14.9 |  | 3.9 | 0.0 |
-| 2026-12-03T04:26 | boot | seed 828074920 | rules | science-alive-3 @ e0705db+ | stopped | no |  |  |  | 0.0 | 0.0 |
-| 2026-12-03T04:26 | boot | seed 315719412 | rules | science-alive-3 @ e0705db+ | stopped | no |  |  |  | 1.1 | 0.0 |
-| 2026-12-03T02:19 | blue-chain | plastics-148b5e | rules | science-alive-2 @ 2b85896+ | done | no |  | red 11.1, green 10.8 | red 52.3, green 76.9 | 37.1 | 0.0 |
-| 2026-12-03T02:19 | blue-chain | plastics-3682a2 | rules | science-alive-2 @ 2b85896+ | done | no |  | red 18.2, green 0, plastic-bar 8.8 | red 12.4, green 225.9 | 43.0 | 0.0 |
-| 2026-12-03T02:19 | blue-chain | plastics-d1de4b | rules | science-alive-2 @ 2b85896+ | done | no |  | red 0, green 0 | red 213.8, green 209.1 | 155.8 | 0.0 |
-| 2026-12-03T02:18 | green-to-plastic | green-148b5e | rules | science-alive-2 @ 2b85896+ | done | no |  | red 0, green 0 | red 97.7, green 133.5 | 33.1 | 0.0 |
-| 2026-12-03T02:18 | green-to-plastic | green-3682a2 | rules | science-alive-2 @ 2b85896+ | done | no |  | red 20.5, green 0 | green 83.2 | 72.5 | 0.0 |
+| 2026-12-04T08:52 | blue-chain | steady-blue828 | rules | steady-bus-24 @ b6afb6a | stopped | no |  | red 0.6, green 0.6, blue 1.2, plastic-bar 3.6 |  | 2.6 | 0.0 |
+| 2026-12-04T08:51 | full | seed 828074920 | rules | steady-bus-23 @ fa6e742 | no_start | no |  |  |  |  |  |
+| 2026-12-04T08:51 | full | seed 315719412 | rules | steady-bus-23 @ fa6e742 | no_start | no |  |  |  |  |  |
+| 2026-12-04T08:51 | full | seed 757466790 | rules | steady-bus-23 @ fa6e742 | no_start | no |  |  |  |  |  |
+| 2026-12-04T08:51 | blue-chain | steady-oil828 | rules | steady-bus-23 @ fa6e742 | stopped | no |  | red 18.7, green 18.7 |  | 2.2 | 0.0 |
+| 2026-12-04T08:46 | blue-chain | steady-blue828 | rules | steady-bus-22 @ c7c12a6 | stopped | no |  | red 0.2, green 0, blue 0.2, plastic-bar 0.7 |  | 0.0 | 0.0 |
+| 2026-12-04T08:46 | blue-chain | steady-oil828 | rules | steady-bus-22 @ c7c12a6 | stopped | no |  | red 19.5, green 19.8 |  | 2.0 | 0.0 |
+| 2026-12-04T08:45 | blue-chain | steady-ad315 | rules | steady-bus-22 @ c7c12a6 | stopped | no |  | red 3.4, green 7.9, plastic-bar 52.4 |  | 0 | 0.0 |
+| 2026-12-04T08:28 | blue-chain | bluefac-ec6e94 | rules | steady-bus-20 @ edd1b12 | stopped | no |  | red 0.1, green 0.2, blue 0.1, plastic-bar 0.4 | green 28.7 | 7.1 | 0.0 |
+| 2026-12-04T08:26 | blue-chain | steady-e7ee81 | rules | steady-bus-19 @ 9c952a1 | stopped | no |  | red 18.8, green 19 |  | 4.0 | 0.0 |
+| 2026-12-04T08:25 | blue-chain | steady-37658e | rules | steady-bus-19 @ 9c952a1 | stopped | no |  | red 1.7, green 15.4, plastic-bar 51.7 | red 29.6, green 13 | 5.3 | 0.0 |
+| 2026-12-04T08:21 | blue-chain | steady-e7ee81 | rules | steady-bus-18 @ bd8b23b | stopped | no |  | red 16.6, green 12.1 |  | 1.0 | 0.0 |
+| 2026-12-04T08:21 | blue-chain | steady-e7ee81 | rules | steady-bus-18 @ bd8b23b | stopped | no |  | red 0, green 2.6 |  | 0 | 0.0 |
+| 2026-12-04T08:16 | blue-chain | steady-37658e | rules | steady-bus-18 @ bd8b23b | stopped | no |  | red 15.2, green 15.2 |  | 2.0 | 0.0 |
+| 2026-12-04T07:59 | blue-chain | steady-a7727c | rules | steady-bus-17 @ ca149ea | stopped | no |  | red 16.3, green 15.7, plastic-bar 19.1 |  | 3.2 | 0.0 |
+| 2026-12-04T07:59 | blue-chain | steady-b2adb0 | rules | steady-bus-17 @ ca149ea | stopped | no |  | red 1.3, green 1.3, plastic-bar 65.7 | red 10.2, green 23.6 | 2.7 | 0.0 |
+| 2026-12-04T07:55 | blue-chain | advcirc-caa680 | rules | steady-bus-16 @ f508cc2 | stopped | no |  | red 4.3, green 4.6, blue 0.1, plastic-bar 32.7 | red 47.8, green 32.5 | 12.3 | 0.0 |
+| 2026-12-04T07:47 | blue-chain | advcirc-caa680 | rules | steady-bus-15 @ 0de455f | stopped | no |  | red 11.2, green 21.8, plastic-bar 74 |  | 0.0 | 0.0 |
+| 2026-12-04T07:41 | blue-chain | steady-37658e | rules | steady-bus-14 @ 638b188 | stopped | no |  | red 15.4, green 15.2 |  | 2.0 | 0.0 |
+| 2026-12-04T07:40 | blue-chain | steady-b2adb0 | rules | steady-bus-14 @ 638b188 | stopped | no |  | red 10.7, green 10.8 |  | 0.0 | 0.0 |
+| 2026-12-04T07:10 | blue-chain | oilblock-a8c28d | rules | steady-bus-11 @ 0a6f890 | stopped | no |  | red 6.7, green 16.4, plastic-bar 66.9 | red 17.4 | 0.0 | 0.0 |
+| 2026-12-04T07:10 | blue-chain | oilblock-5000c1 | rules | steady-bus-11 @ 0a6f890 | stopped | no |  | red 9.7, green 10.3 | red 10.6, green 10.6 | 0.4 | 0.0 |
+| 2026-12-04T06:14 | full | seed 828074920 | rules | steady-bus-10 @ 305d514 | stopped | no |  | red 20, green 19.8 |  | 30.1 | 0.0 |
+| 2026-12-04T06:14 | blue-chain | steady-e21d16 | rules | steady-bus-10 @ 305d514 | stopped | no |  | red 9.4, green 15.3, plastic-bar 21 |  | 37.6 | 0.0 |
+| 2026-12-04T06:12 | blue-chain | steady-b2adb0 | rules | steady-bus-10 @ 305d514 | stopped | no |  | red 10.5, green 10.7 | red 35.4, green 24.1 | 24.0 | 0.0 |

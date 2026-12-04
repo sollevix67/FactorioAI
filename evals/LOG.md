@@ -8,6 +8,49 @@ One entry per change that was measured, newest first. Each entry gives:
 
 Keep entries short; the numbers are in results.jsonl.
 
+## 2026-12-04: one steady bus, and the first automated blue science (labels `steady-bus` to `steady-bus-25`)
+
+**What changed.** A new world's bus is planned once for eras 1 to 3 and every line keeps its lane. An era change adds
+to the bus and takes nothing up; blocks grow in their own slot. Oil, engines and blue science have slots from the start.
+Old worlds keep their old bus.
+
+**Result so far: blue science runs by machine for the first time.** None of these packs were hand-made.
+
+| Map | From the save at (min) | Red / green / blue a minute | Blue packs made |
+|---|---|---|---|
+| 828074920 | 523 | 10.3 / 10.1 / 10.1, steady for 30 min | 408 |
+| 315719412 | 341 | 5.4 / 5.6 / 10.3 | 184 |
+| 757466790 | 288 | 4.8 / 16.8 / 0 (engines being built) | 0 |
+
+These games went on from saves, with fixes between them. No fresh game has reached blue on the final code yet.
+
+**What held blue back, found one after the other:**
+- Steel columns put each furnace's plates into its own chest, so the bus got 3.75 a minute of 72.
+- The labs waited on a blue tech while 2 packs an hour came in; red and green backed up.
+- Research was queued only on the foreman's rounds, and back-to-back builds left none: labs idle for 50 min.
+- The oil block's coal terminal was closed by a free lane tile; unseen land hid the way from the wells to the block.
+- The close-out and repairs went ahead of the build order's next step.
+
+**Old layouts on the same three maps, 600 min, fresh** (`old-bus` = commit e780f6f, `free-form` = no floorplan):
+
+| Map | Old bus | Free-form |
+|---|---|---|
+| 757466790 | red 0, green 0 (2 teardowns) | red 5.4 (5 teardowns) |
+| 315719412 | red 0, green 0 (6 teardowns) | no science (3 teardowns) |
+| 828074920 | no science (4 teardowns) | red 9.9, green 0 (2 teardowns) |
+
+**The scorer changed (the user's OK): an upgrade is not a teardown.** Rows from before 14da961 count more teardowns than
+newer ones, so don't compare that column across it. A mined-out mine's removal and a rebuild of the same kind still
+count.
+
+**Rows to ignore** (stopped on purpose, cut short, or refused): `steady-bus-2` to `-7`, `-9`, `-14` to `-16`, `-18`, `-19`,
+`-20`, `-22`, `-24`; the stopped runs in `-8`, `-10`, `-11`, `-17`, `-23`; the three `no_start` rows of `-23` (the arena's 30
+fresh games a day were used up).
+
+**Ladder:** `steady-ladder` (code changed while it ran) was the same as `baseline-1201` on pass rate, boot better (1/2
+against 0/2), but `compare` says "worse somewhere" on dead science minutes. It is rerun on the final code before
+anything goes to main. **Decision: pending.**
+
 ## 2026-12-03: why running science dies (diagnosis of the 0/10 ladders)
 
 `bus-guard` (commit 0c0f9af, the bus-repair fix) scored almost exactly like the baseline: 0/10, the same dead

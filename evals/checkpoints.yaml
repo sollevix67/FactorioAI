@@ -1,5 +1,75 @@
 # Checkpoint library: saves the stage evals start from (files in runs/eval/_checkpoints/<id>,
 # not in git; `python -m evals checkpoint add` copies them from runs/local).
+advcirc-caa680:
+  added: '2026-12-04'
+  era: zones
+  minute: 392.2
+  note: 'steady bus, 828074920: oil and advanced circuits built, engines and blue
+    science next'
+  rates:
+    blue: 0.0
+    green: 17.9
+    plastic: 62.9
+    purple: 0.0
+    red: 0.3
+    techs: 13
+    yellow: 0.0
+  run: 20261204-071042-caa680
+  save: m00392-auto-073933
+  seed: 828074920
+  stage: boot
+blue-running-315:
+  added: '2026-12-04'
+  era: zones
+  minute: 418.9
+  note: 'steady bus, 315719412: red, green and blue all made by machine'
+  rates:
+    blue: 2.0
+    green: 12.1
+    plastic: 28.6
+    purple: 0.0
+    red: 4.5
+    techs: 13
+    yellow: 0.0
+  run: 20261204-085041-b638bc
+  save: m00418-auto-092911
+  seed: 315719412
+  stage: boot
+blue-running-828:
+  added: '2026-12-04'
+  era: zones
+  minute: 544.9
+  note: 'steady bus, 828074920: red, green and blue all made by machine'
+  rates:
+    blue: 7.6
+    green: 5.5
+    plastic: 27.1
+    purple: 0.0
+    red: 5.5
+    techs: 14
+    yellow: 0.0
+  run: 20261204-091439-5cfc0b
+  save: m00544-auto-092546
+  seed: 828074920
+  stage: blue
+bluefac-ec6e94:
+  added: '2026-12-04'
+  era: zones
+  minute: 458.6
+  note: 'steady bus, 828074920: blue science factory stands, no pack yet (steel smelter
+    without coal)'
+  rates:
+    blue: 0.1
+    green: 0.0
+    plastic: 22.6
+    purple: 0.0
+    red: 0.0
+    techs: 13
+    yellow: 0.0
+  run: 20261204-075502-ec6e94
+  save: m00458-stop-082835
+  seed: 828074920
+  stage: boot
 green-148b5e:
   added: '2026-12-01'
   era: zones
@@ -51,6 +121,41 @@ green-d1de4b:
   save: m00192-auto-011754
   seed: 315719412
   stage: green
+oilblock-5000c1:
+  added: '2026-12-04'
+  era: zones
+  minute: 343.0
+  note: 'TAINTED, do not use: steady bus (305d514), its coal port has no belt'
+  rates:
+    blue: 0.0
+    green: 7.7
+    plastic: 0.0
+    purple: 0.0
+    red: 7.4
+    techs: 12
+    yellow: 0.0
+  run: 20261204-061251-5000c1
+  save: m00342-auto-065842
+  seed: 315719412
+  stage: red
+oilblock-a8c28d:
+  added: '2026-12-04'
+  era: zones
+  minute: 335.0
+  note: 'steady bus (305d514): plastic from a workshop, blue science researched, the
+    oil block not built yet'
+  rates:
+    blue: 0.0
+    green: 15.2
+    plastic: 21.4
+    purple: 0.0
+    red: 14.9
+    techs: 13
+    yellow: 0.0
+  run: 20261204-061416-a8c28d
+  save: m00334-auto-065535
+  seed: 828074920
+  stage: plastic-auto
 plastics-148b5e:
   added: '2026-12-01'
   era: zones
@@ -136,3 +241,194 @@ red-d1de4b:
   save: m00144-auto-005403
   seed: 315719412
   stage: red
+steady-37658e:
+  added: '2026-12-04'
+  era: zones
+  minute: 199.2
+  note: 'steady bus: red and green run on 757466790, before the next era was opened'
+  rates:
+    blue: 0.0
+    green: 16.2
+    plastic: 0.0
+    purple: 0.0
+    red: 16.9
+    techs: 10
+    yellow: 0.0
+  run: 20261204-043154-37658e
+  save: m00199-auto-071136
+  seed: 757466790
+  stage: green
+steady-894de5:
+  added: '2026-12-04'
+  era: zones
+  minute: 231.1
+  note: 'steady bus (91190cd): red and green run, blue science researched or nearly,
+    no oil block yet'
+  rates:
+    blue: 0.0
+    green: 26.1
+    plastic: 0.0
+    purple: 0.0
+    red: 16.6
+    techs: 11
+    yellow: 0.0
+  run: 20261204-014505-894de5
+  save: m00231-auto-044053
+  seed: 757466790
+  stage: plastics
+steady-a7727c:
+  added: '2026-12-04'
+  era: zones
+  minute: 231.2
+  note: 'steady bus, 757466790: red and green run, era opened with no teardown'
+  rates:
+    blue: 0.0
+    green: 15.4
+    plastic: 0.0
+    purple: 0.0
+    red: 15.2
+    techs: 11
+    yellow: 0.0
+  run: 20261204-074111-a7727c
+  save: m00231-auto-075720
+  seed: 757466790
+  stage: plastics
+steady-ad315:
+  added: '2026-12-04'
+  era: zones
+  minute: 342.1
+  note: 'steady bus, 315719412: oil block stands, advanced circuits half built'
+  rates:
+    blue: 0.0
+    green: 0.0
+    plastic: 62.4
+    purple: 0.0
+    red: 0.9
+    techs: 13
+    yellow: 0.0
+  run: 20261204-075926-4189f8
+  save: m00341-auto-084444
+  seed: 315719412
+  stage: boot
+steady-ad757:
+  added: '2026-12-04'
+  era: zones
+  minute: 288.3
+  note: 'steady bus, 757466790: oil block stands, advanced circuits next or built'
+  rates:
+    blue: 0.0
+    green: 16.8
+    plastic: 0.0
+    purple: 0.0
+    red: 4.8
+    techs: 11
+    yellow: 0.0
+  run: 20261204-082558-16e881
+  save: m00288-auto-091039
+  seed: 757466790
+  stage: boot
+steady-b2adb0:
+  added: '2026-12-04'
+  era: zones
+  minute: 251.7
+  note: 'steady bus (91190cd): red and green run, blue science researched or nearly,
+    no oil block yet'
+  rates:
+    blue: 0.0
+    green: 24.4
+    plastic: 0.0
+    purple: 0.0
+    red: 18.2
+    techs: 11
+    yellow: 0.0
+  run: 20261204-014525-b2adb0
+  save: m00251-auto-045123
+  seed: 315719412
+  stage: plastics
+steady-blue828:
+  added: '2026-12-04'
+  era: zones
+  minute: 480.5
+  note: 'steady bus, 828074920: blue factory stands, engines short of steel'
+  rates:
+    blue: 0.2
+    green: 1.8
+    plastic: 0.6
+    purple: 0.0
+    red: 0.0
+    techs: 13
+    yellow: 0.0
+  run: 20261204-082843-a137d6
+  save: m00480-auto-083946
+  seed: 828074920
+  stage: boot
+steady-blue828b:
+  added: '2026-12-04'
+  era: zones
+  minute: 522.8
+  note: 'steady bus, 828074920: first 40 blue packs, engines short of steel'
+  rates:
+    blue: 1.5
+    green: 0.8
+    plastic: 4.5
+    purple: 0.0
+    red: 0.8
+    techs: 13
+    yellow: 0.0
+  run: 20261204-085251-f2a145
+  save: m00522-auto-091418
+  seed: 828074920
+  stage: boot
+steady-e21d16:
+  added: '2026-12-04'
+  era: zones
+  minute: 253.0
+  note: 'steady bus (91190cd): red and green run, blue science researched or nearly,
+    no oil block yet'
+  rates:
+    blue: 0.0
+    green: 16.7
+    plastic: 0.0
+    purple: 0.0
+    red: 17.9
+    techs: 11
+    yellow: 0.0
+  run: 20261204-014545-e21d16
+  save: m00252-auto-045228
+  seed: 828074920
+  stage: plastics
+steady-e7ee81:
+  added: '2026-12-04'
+  era: zones
+  minute: 197.6
+  note: 'steady bus, 828074920, coal mines on one belt: red and green run, no oil
+    yet'
+  rates:
+    blue: 0.0
+    green: 23.3
+    plastic: 0.0
+    purple: 0.0
+    red: 13.1
+    techs: 11
+    yellow: 0.0
+  run: 20261204-051440-e7ee81
+  save: m00197-auto-075331
+  seed: 828074920
+  stage: plastics
+steady-oil828:
+  added: '2026-12-04'
+  era: zones
+  minute: 222.7
+  note: 'steady bus, 828074920: crude line reserved, oil block next'
+  rates:
+    blue: 0.0
+    green: 23.2
+    plastic: 0.0
+    purple: 0.0
+    red: 23.1
+    techs: 11
+    yellow: 0.0
+  run: 20261204-082623-88f679
+  save: m00222-auto-083902
+  seed: 828074920
+  stage: plastics
