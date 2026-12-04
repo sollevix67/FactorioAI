@@ -7,8 +7,9 @@ Every minute is a game minute from the eval's start. "pass" = passes / evals.
 
 | batch (label @ commit) | date | boot | red-to-green | green-to-plastic | blue-chain | full |
 |---|---|---|---|---|---|---|
+| steady-bus-25 @ f524b27 | 2026-12-04 |  |  |  | 0/3, dead 19.8 |  |
 | steady-bus-24 @ b6afb6a | 2026-12-04 |  |  |  | 0/1 |  |
-| steady-bus-23 @ fa6e742 | 2026-12-04 |  |  |  | 0/1 | 0/3, 0 pts |
+| steady-bus-23 @ fa6e742 | 2026-12-04 |  |  |  | 0/2, dead 11.7 | 0/3, 0 pts |
 | steady-bus-22 @ c7c12a6 | 2026-12-04 |  |  |  | 0/3 |  |
 | steady-bus-20 @ edd1b12 | 2026-12-04 |  |  |  | 0/1, dead 28.7 |  |
 | steady-bus-19 @ 9c952a1 | 2026-12-04 |  |  |  | 0/2, dead 29.6 |  |
@@ -21,7 +22,6 @@ Every minute is a game minute from the eval's start. "pass" = passes / evals.
 | steady-bus-10 @ 305d514 | 2026-12-04 |  |  |  | 0/4, dead 35.4 | 0/1, 1780 pts |
 | steady-ladder @ 305d514 | 2026-12-04 |  |  |  | 0/1, dead 93.6 |  |
 | steady-ladder @ 994727b | 2026-12-04 |  |  |  | 0/1, dead 229.2 |  |
-| steady-bus-9 @ 994727b | 2026-12-04 |  |  |  | 0/1 |  |
 
 ## Profile: full
 
@@ -41,11 +41,15 @@ Every minute is a game minute from the eval's start. "pass" = passes / evals.
 
 | started | scenario | where | profile | batch | status | pass | to target | end rates /min | dead min | failed-goal min | $ |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-04T09:15 | blue-chain | steady-e7ee81 | rules | steady-bus-25 @ f524b27 | stopped | no |  | red 18.8, green 18.8 |  | 3.6 | 0.0 |
+| 2026-12-04T09:15 | blue-chain | steady-ad757 | rules | steady-bus-25 @ f524b27 | stopped | no |  | red 11.1, green 16.8, plastic-bar 3.5 | red 19.8, green 19.8 | 33.3 | 0.0 |
+| 2026-12-04T09:14 | blue-chain | steady-blue828b | rules | steady-bus-25 @ f524b27 | stopped | no | 30.3 | red 9.9, green 9.9, blue 9.5, plastic-bar 32.9 |  | 0.0 | 0.0 |
 | 2026-12-04T08:52 | blue-chain | steady-blue828 | rules | steady-bus-24 @ b6afb6a | stopped | no |  | red 0.6, green 0.6, blue 1.2, plastic-bar 3.6 |  | 2.6 | 0.0 |
 | 2026-12-04T08:51 | full | seed 828074920 | rules | steady-bus-23 @ fa6e742 | no_start | no |  |  |  |  |  |
 | 2026-12-04T08:51 | full | seed 315719412 | rules | steady-bus-23 @ fa6e742 | no_start | no |  |  |  |  |  |
 | 2026-12-04T08:51 | full | seed 757466790 | rules | steady-bus-23 @ fa6e742 | no_start | no |  |  |  |  |  |
 | 2026-12-04T08:51 | blue-chain | steady-oil828 | rules | steady-bus-23 @ fa6e742 | stopped | no |  | red 18.7, green 18.7 |  | 2.2 | 0.0 |
+| 2026-12-04T08:50 | blue-chain | steady-ad315 | rules | steady-bus-23 @ fa6e742 | stopped | no | 89.9 | red 4.8, green 6.2, blue 8.3, plastic-bar 40.1 | red 11.7, green 11.7 | 5.8 | 0.0 |
 | 2026-12-04T08:46 | blue-chain | steady-blue828 | rules | steady-bus-22 @ c7c12a6 | stopped | no |  | red 0.2, green 0, blue 0.2, plastic-bar 0.7 |  | 0.0 | 0.0 |
 | 2026-12-04T08:46 | blue-chain | steady-oil828 | rules | steady-bus-22 @ c7c12a6 | stopped | no |  | red 19.5, green 19.8 |  | 2.0 | 0.0 |
 | 2026-12-04T08:45 | blue-chain | steady-ad315 | rules | steady-bus-22 @ c7c12a6 | stopped | no |  | red 3.4, green 7.9, plastic-bar 52.4 |  | 0 | 0.0 |
@@ -62,7 +66,3 @@ Every minute is a game minute from the eval's start. "pass" = passes / evals.
 | 2026-12-04T07:41 | blue-chain | steady-37658e | rules | steady-bus-14 @ 638b188 | stopped | no |  | red 15.4, green 15.2 |  | 2.0 | 0.0 |
 | 2026-12-04T07:40 | blue-chain | steady-b2adb0 | rules | steady-bus-14 @ 638b188 | stopped | no |  | red 10.7, green 10.8 |  | 0.0 | 0.0 |
 | 2026-12-04T07:10 | blue-chain | oilblock-a8c28d | rules | steady-bus-11 @ 0a6f890 | stopped | no |  | red 6.7, green 16.4, plastic-bar 66.9 | red 17.4 | 0.0 | 0.0 |
-| 2026-12-04T07:10 | blue-chain | oilblock-5000c1 | rules | steady-bus-11 @ 0a6f890 | stopped | no |  | red 9.7, green 10.3 | red 10.6, green 10.6 | 0.4 | 0.0 |
-| 2026-12-04T06:14 | full | seed 828074920 | rules | steady-bus-10 @ 305d514 | stopped | no |  | red 20, green 19.8 |  | 30.1 | 0.0 |
-| 2026-12-04T06:14 | blue-chain | steady-e21d16 | rules | steady-bus-10 @ 305d514 | stopped | no |  | red 9.4, green 15.3, plastic-bar 21 |  | 37.6 | 0.0 |
-| 2026-12-04T06:12 | blue-chain | steady-b2adb0 | rules | steady-bus-10 @ 305d514 | stopped | no |  | red 10.5, green 10.7 | red 35.4, green 24.1 | 24.0 | 0.0 |

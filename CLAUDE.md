@@ -3,8 +3,9 @@
 Real headless Factorio (Docker) plus a Python arena (`arena/`) and the bots (`bots/`). The main bot is the **brain**
 (`bots/brain/`). It runs a crew that builds; three Claude deciders (overseer, strategist, assessor) plus rules choose
 what to build; and a floorplan (`zones.py`: a bus with slots for blocks) lays out the base. It plays `freeplay-open`
-(from nothing toward a rocket) live on the stream (`stream/`). The current wall is **blue science**: no run has ever
-automated it. The plan is in docs/progress-plan.md.
+(from nothing toward a rocket) live on the stream (`stream/`). Blue science was first automated on
+2026-12-04, from saves only. The current wall is **blue from a fresh world**. The plan is in docs/progress-plan.md, and
+the latest state is in evals/LOG.md.
 
 ## The one rule: measure every change
 

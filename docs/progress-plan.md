@@ -1,5 +1,8 @@
 # Plan: past blue science, measurably (2026-12-01)
 
+**Status 2026-12-04:** blue science was automated for the first time, at 8 to 10 a minute on two maps, from saves and on
+branch `next-fixes`. Still to prove: fresh games, and the ladder rerun. Details and next steps are in evals/LOG.md.
+
 ## Where we are
 
 | | Green automated | Oil | Blue researched | Blue automated |

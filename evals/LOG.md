@@ -18,11 +18,16 @@ Old worlds keep their old bus.
 
 | Map | From the save at (min) | Red / green / blue a minute | Blue packs made |
 |---|---|---|---|
-| 828074920 | 523 | 10.3 / 10.1 / 10.1, steady for 30 min | 408 |
-| 315719412 | 341 | 5.4 / 5.6 / 10.3 | 184 |
-| 757466790 | 288 | 4.8 / 16.8 / 0 (engines being built) | 0 |
+| 828074920 | 523 | 9.9 / 9.9 / 9.5, steady for 30 min | 416+ |
+| 315719412 | 342 | 4.8 / 6.2 / 8.3 | 206+ |
+| 757466790 | 288 | 11.1 / 16.8 / 0 (engines just built, no steel on the bus yet) | 0 |
 
-These games went on from saves, with fixes between them. No fresh game has reached blue on the final code yet.
+Both blue games reached the `blue-chain` target (5 a minute for 30 min) at 30 and 90 min. Their rows still say "not
+passed": they were stopped when the session ended, and 828074920 also has one teardown. These games went on from saves,
+with fixes between them. No fresh game has reached blue on the final code yet.
+
+**Not verified:** the oil block on 828074920 from the clean save `steady-e7ee81`. The crude line was reserved, but the block
+was not built in the 50 minutes played.
 
 **What held blue back, found one after the other:**
 - Steel columns put each furnace's plates into its own chest, so the bus got 3.75 a minute of 72.
@@ -49,7 +54,16 @@ fresh games a day were used up).
 
 **Ladder:** `steady-ladder` (code changed while it ran) was the same as `baseline-1201` on pass rate, boot better (1/2
 against 0/2), but `compare` says "worse somewhere" on dead science minutes. It is rerun on the final code before
-anything goes to main. **Decision: pending.**
+anything goes to main. **Decision: pending**, the code stays on branch `next-fixes`.
+
+**To do next, on f524b27 or later** (free, `rules` profile):
+1. `python -m evals suite ladder --label steady-final --detach`, then `compare baseline-1201 steady-final` and
+   `compare science-alive-4 steady-final`.
+2. `python -m evals suite full --label steady-final --detach`, then compare with `old-bus` and `free-form`.
+3. Go on from `blue-running-828`, `blue-running-315` and `steady-eng757` (checkpoints.yaml).
+
+The arena allows 30 runs in 24 hours, saved games that go on included in the count. Fresh games are refused until about
+06:00 on 2026-12-05.
 
 ## 2026-12-03: why running science dies (diagnosis of the 0/10 ladders)
 

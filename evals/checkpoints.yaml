@@ -415,6 +415,24 @@ steady-e7ee81:
   save: m00197-auto-075331
   seed: 828074920
   stage: plastics
+steady-eng757:
+  added: '2026-12-04'
+  era: zones
+  minute: 321.8
+  note: 'steady bus, 757466790: oil block, advanced circuits and engines built, no
+    steel on the bus yet'
+  rates:
+    blue: 0.0
+    green: 15.5
+    plastic: 5.3
+    purple: 0.0
+    red: 11.4
+    techs: 13
+    yellow: 0.0
+  run: 20261204-091500-9ec279
+  save: m00321-auto-093147
+  seed: 757466790
+  stage: plastic-auto
 steady-oil828:
   added: '2026-12-04'
   era: zones
@@ -430,5 +448,23 @@ steady-oil828:
     yellow: 0.0
   run: 20261204-082623-88f679
   save: m00222-auto-083902
+  seed: 828074920
+  stage: plastics
+steady-oilcheck828:
+  added: '2026-12-04'
+  era: zones
+  minute: 223.9
+  note: 'steady bus, 828074920: crude line reserved, oil block''s goal next (not built
+    yet)'
+  rates:
+    blue: 0.0
+    green: 20.1
+    plastic: 0.0
+    purple: 0.0
+    red: 19.4
+    techs: 11
+    yellow: 0.0
+  run: 20261204-091529-bea55a
+  save: m00223-auto-092845
   seed: 828074920
   stage: plastics
