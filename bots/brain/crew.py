@@ -1159,6 +1159,8 @@ class Crew:
             if r == "stone" and into == "furnace":
                 rate *= 2                              # two stone a brick
             n = max(1, min(24, math.ceil(per / rate)))
+            if r == "coal" and lines_ready(self.kn):
+                n = min(n, 2)                          # its trunk runs on as the source: the chests are the crew's
             before = {s.id for s in self.base.sites}
             home = self.base.centre or self.w.pos
             # beside the field when it is near: plates ride out, the ore never crowds the base (mining, then
@@ -5528,7 +5530,9 @@ class Crew:
     def outputs(self, item: str) -> list[tuple[float, float, Site]]:
         """Chests an item comes out of (factories, electric mines, workshop cells), and the tails of its lines
         (a plate row's or a column's belt): where links start."""
-        out = [(x, y, s) for s in self.base.sites for x, y, what in s.chests if what == item and what not in self.TAGS]
+        out = [(x, y, s) for s in self.base.sites for x, y, what in s.chests if what == item and what not in self.TAGS
+               and ((s.params.get("line") or {}).get("item") != item     # beside its own line: the crew's chest
+                    or any(tuple(ln["source"]) == (x, y) for ln in self.links))]      # (or one a belt has long had)
         out += [(ln["source"][0], ln["source"][1], s) for s, ln in self.lines(item)]
         return out
 
@@ -5557,8 +5561,9 @@ class Crew:
             # 281/min counted as spare iron and was offered as the circuit factory's iron source
             return 0.0
         furnaces = [e[0] for e in site.entities if e[0] in self.LINE_FURNACE]
-        if not furnaces:
-            return float(ln.get("rate") or 0.0)
+        if not furnaces:                              # coal: what its mine's drills bring
+            ore = self._column_ore(site)
+            return float(ln.get("rate") or 0.0) if ore is None else ore
         cap = self.DRILL_PER_MIN if site.kind == "electric_mine" else 1e9
         rate = round(sum(min(cap, self.LINE_FURNACE[f]) for f in furnaces), 2)
         ore = self._column_ore(site)
@@ -5570,7 +5575,7 @@ class Crew:
         seven furnaces were booked at 131 iron a minute, the bus head's whole feed, while its outpost had four
         drills, two of them mined out: 60 at most came in, and green science ran at 2.7 a minute."""
         if site.kind != "smelter_column" or site.params.get("resource") not in self.PLATE_ORE.values() and \
-                site.params.get("resource") != "stone":
+                site.params.get("resource") not in ("stone", "coal"):
             return None
         outs = [s for s in self.base.of("outpost") if s.params.get("trunk_to") == site.id]
         if not outs:
@@ -6229,6 +6234,12 @@ class Crew:
         if retro:
             parts.append("; ".join(retro))
             science_done = True                       # something was done: not a failed link step
+        for col in self.base.of("smelter_column"):    # a coal depot of before: its trunk is a line from now on
+            if (col.params.get("resource") == "coal" and col.params.get("into") == "chest"
+                    and not col.params.get("line") and lines_ready(self.kn)):
+                fr, n = MODULES["smelter_column"].frame(col), int(col.params.get("count") or 0)
+                if fr is not None and n > 0 and self._belt_free((fr[0], fr[1] + n)):
+                    MODULES["smelter_column"].coal_line(self.w, col, *fr, n)
         for row in self.rows_for_lines()[:1]:         # a row of idle plate chests becomes one line (phase 1)
             with self.w.step("build"):
                 try:

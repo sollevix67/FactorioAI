@@ -33,6 +33,7 @@ PRODUCT = {"iron-ore": "iron-plate", "copper-ore": "copper-plate", "stone": "sto
 FURNACE_IN = {"stone-furnace": 18.75, "steel-furnace": 37.5, "electric-furnace": 37.5}
 RUNWAY_MIN = 240.0              # game minutes of ore left on worked patches before the next patch is prepared
 DRILL_PER_MIN = 30.0            # an electric drill's ore a minute
+BELT_PER_MIN = 900.0            # what a yellow belt carries
 POLE = "small-electric-pole"
 # Smelting next to the ore (the plates ride the belt out, the base keeps its room) when the field is this close to
 # the base; farther out the column stays at the base end, where its coal belt is short.
@@ -762,8 +763,8 @@ class SmelterColumn(Module):
         out |= {(bx, by - 1), (bx, by - 2)}
         if into != "chest" and not electric:     # its coal port
             out |= {(bx - 6, by - 1), (bx - 6, by - 2)}
-        if into == "line":                       # where the line's first link continues on
-            lx = bx - 6 if electric else bx - 5
+        if into in ("line", "chest"):            # where the line's (a coal depot's trunk's) first link continues on
+            lx = bx if into == "chest" else bx - 6 if electric else bx - 5
             out |= {(lx, by + rows), (lx, by + rows + 1)}
         return out
 
@@ -876,6 +877,8 @@ class SmelterColumn(Module):
                 lanes |= {(bx - 5, by + rows + k) for k in range(3)}
             each = (FURNACE_IN.get(fur, 18.75) / 5) if r == "iron-plate" else FURNACE_IN.get(fur, 18.75)
             site.params["line"] = line_record(product, tiles, "south", start, each * n)
+        elif r == "coal" and p.get("line", True) and lines_ready(getattr(w, "kn", None)):
+            self.coal_line(w, site, bx, by, rows)
         per_in = 0.0 if trunk else round(FURNACE_IN.get(fur, 18.75) * n, 1)
         ports = [{"item": r, "end": [bx, by - 1], "approach": [bx, by - 2], "fed": None, "per_minute": per_in,
                   **({"trunk": True} if trunk else {})}]
@@ -889,6 +892,16 @@ class SmelterColumn(Module):
         for pt in ports:
             w.keepout |= {tuple(pt["end"]), tuple(pt["approach"])}
         return site
+
+    @staticmethod
+    def coal_line(w, site, bx: int, by: int, rows: int) -> None:
+        """A coal depot's trunk is a line: its coal runs on past the crew's chests. Each chest was a source of its
+        own, an inserter's worth a belt, so an outpost of 10 drills fed one or two ports."""
+        lanes = getattr(w, "lanes", None)
+        if lanes is not None:
+            lanes |= {(bx, by + rows + k) for k in range(3)}
+        site.params["line"] = line_record("coal", [(bx, by + t) for t in range(rows)], "south", (bx, by + rows),
+                                          45.0 * rows)     # until its mine is known (Crew.line_rate)
 
     # ---------------------------------------------------------------- one furnace of a column (build and grow)
     @staticmethod
@@ -1015,6 +1028,8 @@ class SmelterColumn(Module):
         stone = 2.0 if col.params.get("resource") == "stone" else 1.0
         if add is not None:
             return 45.0 * add if fur is None else FURNACE_IN.get(fur, 18.75) * add * stone
+        if fur is None and col.params.get("line"):     # its trunk runs on through it: all it carries
+            return BELT_PER_MIN
         if fur is None:
             return 45.0 * int(col.params.get("count") or 0)
         have = [FURNACE_IN[e[0]] for e in col.entities if e[0] in FURNACE_IN]
@@ -1034,6 +1049,8 @@ class SmelterColumn(Module):
             return "its ore port is not known"
         if n + add > self.COLUMN_MAX:
             return f"it has {n} furnaces, {self.COLUMN_MAX} at most"
+        if into == "chest" and col.params.get("line"):
+            return "its trunk runs on at its foot: nothing to grow"
         if into == "line" and linked:
             return "its plate line is belted on from its foot"
         bx, by = fr

@@ -2420,9 +2420,13 @@ class ElectricMine(Module):
         return self.furnace(w, p) == ELECTRIC_FURNACE
 
     def layout(self, w, p: dict) -> str:
-        """chest, furnace (a plate chest per unit) or line (every unit's plates onto one belt): plate rows are
-        lines once belts can cross, unless the goal says line: false."""
+        """chest, furnace (a plate chest per unit), line (every unit's plates onto one belt) or belt (a coal row's
+        drills drop straight onto one belt): rows get their belt once belts can cross, unless the goal says line:
+        false. Coal chests each needed a belt of their own: map 828074920 had 21 furnaces without fuel beside six
+        mines of full chests nothing drew from."""
         into = self._into(p)
+        if into == "chest" and p["resource"] == "coal" and p.get("line", True) and lines_ready(getattr(w, "kn", None)):
+            return "belt"
         if into == "furnace" and p.get("line", True) and lines_ready(getattr(w, "kn", None)):
             return "line"
         return into
@@ -2438,7 +2442,9 @@ class ElectricMine(Module):
         n = self._count(p)
         lay = self.layout(w, p)
         out = {"electric-mining-drill": n, "small-electric-pole": n // 2 + 2}
-        if lay != "line":
+        if lay == "belt":
+            out.update({"transport-belt": 3 * n + 2, "iron-chest": 1, "inserter": 1})      # ... and the crew's chest
+        elif lay != "line":
             out["iron-chest"] = n
         else:
             out["transport-belt"] = 3 * n + 2
@@ -2472,6 +2478,8 @@ class ElectricMine(Module):
         drill = {(cx + dx, cy + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
         if into == "chest":
             return {"drill": drill, "rest": {(cx, cy - 2)}, "chest": (cx, cy - 2)}
+        if into == "belt":                       # the drill drops on the row's belt; its poles stand behind it
+            return {"drill": drill, "rest": {(cx + k, cy - 2) for k in range(self.UNIT_W)}, "chest": (cx, cy - 2)}
         if electric:
             ftiles = {(cx + dx, cy + dy) for dx in (-1, 0, 1) for dy in (-4, -3, -2)}
             u = {"drill": drill, "furnace": (cx + 0.5, cy - 2.5), "furnace_tiles": ftiles,
@@ -2517,7 +2525,7 @@ class ElectricMine(Module):
                 if elec:
                     pole = set()                     # every unit's pole is in its own tiles ("rest")
                 else:
-                    pole = ({(cx + 2, sy - 3)} if into in ("furnace", "line") else {(cx + 2, sy - 2)}) \
+                    pole = ({(cx + 2, sy - 2)} if into == "chest" else {(cx + 2, sy - 3)}) \
                         if len(run) % 2 == 0 else set()   # a chest row's pole too (site 50 of run 20261119-154451)
                 port = set(self.fuel_port(cx, sy)) if fuel and not run else set()
                 if sum(t in ore for t in u["drill"]) < 7 or mixes_ore(cx, sy, foreign) or thin_ground(w, cx, sy) \
@@ -2571,7 +2579,7 @@ class ElectricMine(Module):
             if wanted and min(abs(units[0][0] - e[0]) + abs(units[0][1] - e[1]) for e in wanted) > LINK_REACH:
                 too_far.append(min(abs(units[0][0] - e[0]) + abs(units[0][1] - e[1]) for e in wanted))
                 continue
-            site = Site(self.name, {"resource": resource, "count": 0, "into": lay}, c)
+            site = Site(self.name, {"resource": resource, "count": 0, "into": "chest" if lay == "belt" else lay}, c)
             if elec:
                 site.params["furnace"], site.params["fuel"] = ELECTRIC_FURNACE, "electric"
             from . import belts
@@ -2582,7 +2590,7 @@ class ElectricMine(Module):
                 for k, (cx, cy) in enumerate(units):
                     self._place_unit(w, site, cx, cy, lay, fuel, elec, plate if into == "furnace" else resource)
                     if elec or k % 2 == 0:
-                        pole = (cx + 2, cy - 3) if lay in ("furnace", "line") else (cx + 2, cy - 2)
+                        pole = (cx + 2, cy - 2) if lay == "chest" else (cx + 2, cy - 3)
                         if w.free({pole}):
                             w.place("small-electric-pole", pole[0] + 0.5, pole[1] + 0.5, "north", {pole})
                             site.poles.append(pole)
@@ -2592,6 +2600,9 @@ class ElectricMine(Module):
             site.centre = (sum(xs) / len(xs) + 0.5, units[0][1] - 1.5)
             if lay == "line":
                 site.params["line"] = self.lay_line(w, base, units, plate, electric=elec)
+            elif lay == "belt":
+                site.params["line"] = self.lay_line(w, base, units, resource, dy=2, each=self.ORE_RATE)
+                self._hand_chest(w, site)
             if elec:
                 pass                                     # no coal input: nothing to link, nothing to refuel
             elif fuel:                                   # the coal input: the crew belts coal into it right away
@@ -2635,10 +2646,27 @@ class ElectricMine(Module):
                 w.place("long-handed-inserter", qx + 0.5, qy + 0.5, "north", {(qx, qy)})
                 for t in u["belt"]:
                     w.place("transport-belt", t[0] + 0.5, t[1] + 0.5, "east", {t})
-        if lay != "line":
+        if lay not in ("line", "belt"):
             w.place("iron-chest", ch[0] + 0.5, ch[1] + 0.5, "north", {ch})
             site.chests.append((ch[0] + 0.5, ch[1] + 0.5, made))
         w.place("electric-mining-drill", cx + 0.5, cy + 0.5, "north", u["drill"])
+
+    @staticmethod
+    def _hand_chest(w, site) -> None:
+        """A chest the crew takes coal from by hand, filled off the first tile of a coal row's belt (no link draws
+        from it: Crew.outputs). Skipped where there is no room for it."""
+        x, y = site.params["line"]["tiles"][0]
+        ins, ch = (x, y - 1), (x, y - 2)
+        if not w.free({ins, ch}):
+            return
+        w.place("inserter", ins[0] + 0.5, ins[1] + 0.5, "south", {ins})       # picks off the belt below
+        w.place("iron-chest", ch[0] + 0.5, ch[1] + 0.5, "north", {ch})
+        site.chests.append((ch[0] + 0.5, ch[1] + 0.5, site.params["line"]["item"]))
+
+    def lay_of(self, site) -> str:
+        """The layout a standing row has (its into, but a coal row on a belt of its own: "belt")."""
+        into = site.params.get("into") or self._into(site.params)
+        return "belt" if into == "chest" and site.params.get("line") else into
 
     # ------------------------------------------------------------ growing a row where it stands
     # Run 20261130-103306: no row ever got another unit once built; more of an ore was always another mine (its
@@ -2671,7 +2699,7 @@ class ElectricMine(Module):
         room), each passing the checks a new row's units do (_rows). {"side", "units": [cx], "cy", "lay",
         "fuel", "elec", "poles", "line": [new line tiles, flow order], "strip_end"} or None. Nothing placed."""
         r = site.params.get("resource")
-        lay = site.params.get("into") or self._into(site.params)
+        lay = self.lay_of(site)
         elec = lay in ("furnace", "line") and site.params.get("furnace") == ELECTRIC_FURNACE
         fuel = lay in ("furnace", "line") and not elec and site.params.get("fuel") == "belt"
         row = self.row_of(site)
@@ -2682,7 +2710,7 @@ class ElectricMine(Module):
         if add <= 0:
             return None
         step = self.unit_w(elec)
-        ln = site.params.get("line") if lay == "line" else None
+        ln = site.params.get("line") if lay in ("line", "belt") else None
         if lay == "line" and not ln:
             return None
         if ln:
@@ -2714,7 +2742,7 @@ class ElectricMine(Module):
         side, run = best
         poles: list = []
         have = [tuple(q) for q in site.poles]
-        py = cy - 3 if lay in ("furnace", "line") else cy - 2
+        py = cy - 2 if lay == "chest" else cy - 3
         for i, cx in enumerate(run):
             if elec:
                 poles.append((cx + 2, cy - 3))           # every unit's own, in its tiles
@@ -2735,7 +2763,7 @@ class ElectricMine(Module):
             return None
         line: list = []
         if ln:
-            y = cy - (6 if elec else 5)
+            y = cy - (2 if lay == "belt" else 6 if elec else 5)
             if side < 0:                                 # flowing east: the new stretch west of the old one
                 line = [(x, y) for x in range(min(run), xs[0])]
             else:                                        # flowing west: east of it (the old last unit's two
@@ -2753,7 +2781,7 @@ class ElectricMine(Module):
         out = {"electric-mining-drill": n}
         if plan["poles"]:
             out["small-electric-pole"] = len(plan["poles"])
-        if plan["lay"] != "line":
+        if plan["lay"] not in ("line", "belt"):
             out["iron-chest"] = n
         belts = len(plan["line"])
         if plan["lay"] in ("furnace", "line"):
@@ -2781,7 +2809,7 @@ class ElectricMine(Module):
         r = site.params["resource"]
         lay, fuel, elec, cy = plan["lay"], plan["fuel"], plan["elec"], plan["cy"]
         plate = {"iron-ore": "iron-plate", "copper-ore": "copper-plate", "stone": "stone-brick"}.get(r, r)
-        made = r if lay == "chest" else plate
+        made = r if lay in ("chest", "belt") else plate
         fur = self.row_furnace(site, elec)
         units = plan["units"]
         old = self.row_of(site)
@@ -2796,7 +2824,7 @@ class ElectricMine(Module):
                 self._place_unit(w, site, cx, cy, lay, fuel, elec, made, fur)
         for q in plan["poles"]:
             w.place("small-electric-pole", q[0] + 0.5, q[1] + 0.5, "north", {q})
-        ln = site.params.get("line") if lay == "line" else None
+        ln = site.params.get("line") if lay in ("line", "belt") else None
         if ln and plan["line"]:
             with belts.job_for(w, [ln["item"]], plan["line"], [tuple(ln["tiles"][0])]):   # it runs into the line
                 for t in plan["line"]:
@@ -2806,7 +2834,8 @@ class ElectricMine(Module):
         site.centre = (sum(xs) / len(xs) + 0.5, cy - 1.5)
         if ln:
             ln["tiles"] = [tuple(t) for t in plan["line"]] + [tuple(t) for t in ln["tiles"]]
-            ln["rate"] = round(len(xs) * (self.ELECTRIC_PLATE_RATE if elec else self.PLATE_RATE), 2)
+            ln["rate"] = round(len(xs) * (self.ORE_RATE if lay == "belt" else self.ELECTRIC_PLATE_RATE if elec
+                                          else self.PLATE_RATE), 2)
         if fuel:
             if keepout is not None:
                 keepout |= set(belts.strip_ends(strip))         # no later route passes in front of its dead end
@@ -2819,11 +2848,15 @@ class ElectricMine(Module):
 
     ELECTRIC_PLATE_RATE = 30.0   # an electric furnace (speed 2) keeps up with its drill's 30 ore a minute
 
-    def lay_line(self, w, base, units: list, plate: str, electric: bool = False) -> dict:
-        """The row's line: a belt along the plate side of the units (y = cy - 5; cy - 6 behind electric furnaces)
+    ORE_RATE = 30.0              # an electric drill's ore a minute
+
+    def lay_line(self, w, base, units: list, plate: str, electric: bool = False, dy: int | None = None,
+                 each: float | None = None) -> dict:
+        """The row's line: a belt along the plate side of the units (y = cy - 5; cy - 6 behind electric furnaces;
+        a coal row's cy - 2, where its drills drop: dy, and what each gives a minute)
         flowing toward the base, its first link continuing straight on from the tail (no inserter between: a whole
         row through one belt). The tiles beyond the tail stay a lane, so nothing but a belt is built there."""
-        y = units[0][1] - (6 if electric else 5)
+        y = units[0][1] - (dy or (6 if electric else 5))
         x0, x1 = units[0][0], units[-1][0]
         home = base.centre or w.pos
         east_first = home[0] >= (x0 + x1) / 2
@@ -2846,7 +2879,7 @@ class ElectricMine(Module):
         if lanes is not None:
             lanes |= {(start[0] + step * k, y) for k in range(3)}
         return line_record(plate, tiles, facing, start,
-                           len(units) * (self.ELECTRIC_PLATE_RATE if electric else self.PLATE_RATE))
+                           len(units) * (each or (self.ELECTRIC_PLATE_RATE if electric else self.PLATE_RATE)))
 
 
 # ---------------------------------------------------------------- pumpjack

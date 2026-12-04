@@ -212,3 +212,28 @@ def test_without_splitters_researched_the_tap_is_an_inserter_and_a_failed_branch
     assert ("transport-belt", t[0] + 0.5, t[1] + 0.5, "west") in row.entities   # the line as it was
     assert ("splitter", t[0] + 0.5, 0.0, "west") in w.picked and t in w.used
     assert not ln.get("splitters")
+
+
+def test_a_coal_mine_is_one_belt_and_one_source_with_a_chest_for_the_crew():
+    """Map 828074920: 21 furnaces without fuel beside six coal mines whose full chests no belt drew from."""
+    w, base = MineWorld(), _base()
+    w.resources = {"coal": w.resources["iron-ore"]}
+    w.patches[0]["name"] = "coal"
+    em = ElectricMine()
+    site = em.build(w, base, {"resource": "coal", "count": 4})
+    ln = site.params["line"]
+    assert site.params["into"] == "chest" and ln["item"] == "coal" and ln["rate"] == 120.0
+    drops = {(int(x - 0.5), int(y - 0.5) - 2) for n, x, y, _ in w.placed if n == "electric-mining-drill"}
+    assert len(drops) == 4 and drops <= {tuple(t) for t in ln["tiles"]}      # every drill drops on the belt
+    assert len(site.chests) == 1                                             # the crew's, off the first tile
+    assert not {(x, y - 1) for x, y in drops} & {tuple(p) for p in site.poles}
+    crew = _link_crew(w, unlocked=READY)
+    crew.base.add(site)
+    assert [(x, y) for x, y, _ in crew.outputs("coal")] == [tuple(ln["source"])]
+    assert crew._source_rate(tuple(ln["source"]), "coal") == 120.0
+    assert len(crew.coal_chests()) == 1
+    site.entities = list(w.placed)
+    plan = em.grow_plan(w, site, 2)
+    n = len(ln["tiles"])
+    em.grow_place(w, site, plan)
+    assert site.params["line"]["rate"] == 180.0 and len(site.params["line"]["tiles"]) == n + 6

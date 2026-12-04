@@ -43,7 +43,7 @@ def test_coal_belts_wait_for_logistics_as_players_do():
     w.kn.unlocked = {"long-handed-inserter"}                   # automation, but no underground belts yet
     assert "long-handed-inserter" not in em.kit(w, None, {"resource": "iron-ore", "count": 4})
     w.kn.unlocked = {"long-handed-inserter", "underground-belt"}
-    assert "transport-belt" not in em.kit(w, None, {"resource": "coal", "count": 4})
+    assert "transport-belt" not in em.kit(w, None, {"resource": "coal", "count": 4, "line": False})
 
 
 def test_a_row_built_before_logistics_gets_its_coal_belt_where_it_stands():
