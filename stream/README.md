@@ -35,6 +35,17 @@ Check the relay before going live: `uv run --no-sync python stream/relay.py --ch
 | Between Runs | Manual, or automatic for 90 s while a resumed game loads |
 | BRB / Ending | Manual |
 
+**Upgrade notes.** The Self-Upgrading screen shows what is being fixed, written by the model doing the upgrade. The
+watchdog's fix session writes its own notes. Before a manual upgrade, run this from the live folder, before the screen
+goes up (it starts nothing else). Use 1-5 short fixes in plain words; they are public:
+
+```
+.venv\Scripts\python stream\watchdog.py --upgrade-notes "Title" "what was wrong -> what is fixed" "..." --by "Claude Opus 5.5"
+```
+
+Notes belong to one upgrade number, so old ones never show for a new upgrade. Without notes the screen shows its
+standard log.
+
 ## Watchdog and phone
 
 Every hour Claude reads a review packet of the run (`runs/watch/reviews/`) and answers ok, unsure or stuck.

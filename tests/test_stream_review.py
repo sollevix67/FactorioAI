@@ -75,3 +75,33 @@ def test_a_clean_hour_has_no_findings(tmp_path):
             "foreman": {"problems": []}, "base": [{"id": 1, "kind": "factory", "health": {"working": 4}}]}
     d = _run(tmp_path, ev, live)
     assert w.packet(d, 3600, None)["findings"] == []
+
+
+def test_upgrade_notes_show_for_their_own_upgrade_only(tmp_path, monkeypatch):
+    import watchdog as w
+    from arena.monitor import upgrade_notes
+    monkeypatch.setattr(w, "WATCH", tmp_path)
+    monkeypatch.setattr(w, "STATS", tmp_path / "stats.json")
+    monkeypatch.setattr(w, "NOTES", tmp_path / "upgrade_notes.json")
+    assert upgrade_notes(tmp_path) is None                                   # none written: the standard log
+    w.stats(since="20260101-000000", upgrades=4, upgrading=False)
+    assert w.upgrade_notes("Green", ["a -> b", "x" * 900], "Claude")["upgrade"] == 5
+    assert upgrade_notes(tmp_path) is None                                   # upgrade 5 has not begun
+    w.stats(upgrades=5, upgrading=True)
+    n = upgrade_notes(tmp_path)
+    assert n["fixes"][0] == "a -> b" and len(n["fixes"][1]) == 170 and n["by"] == "Claude"
+    assert w.upgrade_notes("Again", ["c"], "Claude")["upgrade"] == 5         # rewritten while the screen is up
+    w.stats(upgrades=6)
+    assert upgrade_notes(tmp_path) is None                                   # the next upgrade never shows them
+    w.stats(since="29990101-000000", upgrades=5)
+    assert upgrade_notes(tmp_path) is None                                   # nor the same number after a reset
+    w.stats(since="20260101-000000")
+    for bad in ("[]", "{", '{"upgrade": 5, "fixes": "text"}', '{"upgrade": null, "fixes": []}'):
+        w.NOTES.write_text(bad, encoding="utf-8")                            # a model writes this file by hand
+        assert upgrade_notes(tmp_path) is None
+
+
+def test_the_fix_prompt_says_where_the_notes_go():
+    import watchdog as w
+    text = w.FIX_PROMPT.format(run_id="r", run="d", title="t", analysis="a", n=7, notes=w.NOTES, text="x")
+    assert str(w.NOTES) in text and '{"upgrade": 7,' in text

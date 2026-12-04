@@ -4,6 +4,8 @@
     uv run python stream/watchdog.py --token      # print the phone app's access token (made on first run)
     uv run python stream/watchdog.py --packet     # print what the next review would see, no Claude, no alert
     uv run python stream/watchdog.py --check-now  # one review right now, print the verdict, no alert
+    uv run python stream/watchdog.py --upgrade-notes "Title" "problem -> fix" ... --by "Claude Opus 5.5"
+                                                  # before a manual upgrade: what its screen tells the viewers
 
 Loop
   1. Every --interval minutes (60) it builds a review packet from the playing run (runs/watch/reviews/).
@@ -465,6 +467,19 @@ def stats(**changes) -> dict:
         return s
 
 
+NOTES = WATCH / "upgrade_notes.json"   # the Self-Upgrading screen's text (read by arena/monitor.py upgrade_notes)
+
+
+def upgrade_notes(title: str, fixes: list[str], by: str, n: int | None = None) -> dict:
+    """Write what the next self-upgrade fixes, for viewers (with one under way: that one; n says which it is)."""
+    s = _json(STATS) or stats()
+    out = {"upgrade": n or int(s.get("upgrades") or 0) + (0 if s.get("upgrading") else 1),
+           "title": title, "fixes": fixes, "by": by}
+    WATCH.mkdir(parents=True, exist_ok=True)
+    NOTES.write_text(json.dumps(out, indent=2), encoding="utf-8")
+    return out
+
+
 def write_status(**changes) -> None:
     with LOCK:
         s = _json(STATUS) or {}
@@ -796,11 +811,17 @@ that (another subsystem, a bigger redesign, deleting things, anything the organi
 stop and answer with "needs_approval" set, describing exactly what you want to change and why. The organizer is asked \
 and you get another session with their answer.
 1. Confirm the root cause in the code before changing anything (the run folder is {run}; actions.jsonl is huge: tail/grep only).
+   As soon as you know what you will fix, and before you change code, tell the viewers: the screen shows what you \
+write to {notes} (Write tool, this JSON):
+   {{"upgrade": {n}, "title": "<= 60 chars", "fixes": ["what was wrong -> what is fixed", ...], "by": "your model name"}}
+   1 to 5 fixes of at most 110 characters, in plain words for someone who has never seen the code. It is public: no \
+secrets, file paths, code names, people's names or other personal details. Only what you are really doing; update the \
+file if the plan changes.
 2. Fix the systemic cause, not only this instance: the fix must also hold for the other cases the analysis lists. \
 Keep everything else as it is.
 3. The run resumes from a save with the new bot code, so a bot fix applies right away.
 4. Run only short tests: `uv run python -m pytest -q -x <relevant test files>`. Never start a real Factorio game \
-(no `arena local-run`, no ARENA_FACTORIO tests). Do not touch secrets/ or runs/.
+(no `arena local-run`, no ARENA_FACTORIO tests). Do not touch secrets/ or runs/ (except the viewers' notes above).
 5. If this folder is a git repository, commit your change with a message that starts "Self-upgrade #{n}: " and a \
 one-line summary, then a short body (root cause, what changed). Never push: that happens only after the organizer \
 approves the next step. Never commit secrets/, runs/ or .env.
@@ -926,8 +947,9 @@ class Watchdog:
             while _running(d) and time.time() - t0 < 15 * 60:
                 time.sleep(5)
         log(f"{al['id']}: Claude is fixing ({'run stopped' if not _running(d) else 'run did not stop in 15 min'})")
+        NOTES.unlink(missing_ok=True)             # an earlier upgrade's: the session writes its own
         out = run_claude(FIX_PROMPT.format(run_id=d.name, run=d, title=al["title"], analysis=al["analysis"],
-                                           n=stats()["upgrades"],
+                                           n=stats()["upgrades"], notes=NOTES,
                                            text=text or "(no extra instructions)"),
                          FIX_TOOLS, self.a.model, 60 * 60, edits=True)
         (REVIEWS / f"{time.strftime('%Y%m%d-%H%M%S')}-{d.name}-fix.json").write_text(json.dumps(out, indent=2),
@@ -1490,7 +1512,17 @@ def main() -> None:
     p.add_argument("--cancel-fresh", action="store_true", help="undo --fresh-next")
     p.add_argument("--vet-seeds", type=int, metavar="N",
                    help="off-stream: boot random maps until N good ones are in the seed pool (about a minute each)")
+    p.add_argument("--upgrade-notes", nargs="+", metavar="TEXT",
+                   help="write the Self-Upgrading screen's text (a title, then 1-5 fixes) and exit; public, plain words")
+    p.add_argument("--by", default="Claude", help="with --upgrade-notes: the model that wrote them")
+    p.add_argument("--upgrade-no", type=int, metavar="N", help="with --upgrade-notes: for this upgrade (default: the next)")
     a = p.parse_args()
+    if a.upgrade_notes:
+        if not 2 <= len(a.upgrade_notes) <= 6:
+            p.error("--upgrade-notes takes a title and 1 to 5 fixes")
+        out = upgrade_notes(a.upgrade_notes[0], a.upgrade_notes[1:], a.by, a.upgrade_no)
+        print(f"notes for self-upgrade #{out['upgrade']} written to {NOTES}")
+        return
     if a.reset_next or a.cancel_reset:
         stream_cfg(reset_next=bool(a.reset_next))
         print("the next stream start resets the counters (run #1, 0 upgrades) and starts a new game"

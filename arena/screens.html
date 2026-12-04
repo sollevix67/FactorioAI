@@ -13,6 +13,7 @@
    ?mode=   upgrading · bugs · starting · between · brb · ending   (default: upgrading)
    ?title=  ?sub=   replace the headline / subline          ?msg=  text for the bottom bar
    ?t=10    countdown in minutes (starting, between, brb)  ?at=19:30  countdown to a local time instead
+   mode=upgrading shows the notes the upgrading model wrote (stream/watchdog.py --upgrade-notes); without: the log
    ?log=0   hide the work log                              ?name=  brand text (default: Lights Out) */
 :root {
   --plate: rgba(20, 19, 17, .93); --plate-hi: rgba(32, 30, 27, .96); --well: #2a2725;
@@ -97,6 +98,21 @@ body.withlog #log { display: block; }
 #lines div:last-child::after { content: "▌"; color: var(--acc); animation: blink 1s steps(1) infinite; }
 @keyframes in { from { opacity: 0; transform: translateY(10px); } }
 
+/* what this upgrade fixes, written by the model doing it: takes the log's place while there are notes */
+#notes { left: 160px; top: 252px; width: 1600px; height: 508px; padding: 32px 44px 28px; display: none; flex-direction: column; }
+body.withnotes #notes { display: flex; } body.withnotes #log { display: none; }
+body.withnotes #card { top: 72px; width: 1600px; height: 156px; padding: 0 44px; }
+body.withnotes .copy { flex-direction: row-reverse; justify-content: space-between; align-items: center; gap: 40px; }
+body.withnotes .tag { align-self: center; margin: 0; flex: none; } body.withnotes .sub { display: none; }
+#notes h2 { margin: 22px 0 18px; font: 800 60px/1 var(--f-d); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#notes ul { flex: 1; min-height: 0; margin: 0; padding: 0; list-style: none; overflow: hidden; display: flex; flex-direction: column;
+  justify-content: space-evenly; font: 600 42px/1.2 var(--f-b); }
+#notes li { padding-left: 1.1em; position: relative; overflow-wrap: anywhere; }
+#notes li::before { content: ""; position: absolute; left: 0; top: .38em; width: .45em; height: .45em; background: var(--ok); }
+#notes li i { font-style: normal; color: var(--muted); } #notes li b { color: var(--acc); padding: 0 .3em; }
+#notes .hd { font-size: 26px; } #notes .hd .t { color: var(--acc); }
+#notesBy { text-transform: none; letter-spacing: 0; color: var(--muted); }
+
 /* bottom bar */
 #foot { left: 0; right: 0; bottom: 0; height: 120px; clip-path: none; display: grid; grid-template-columns: auto 1fr auto; gap: 40px; align-items: center; padding: 0 56px; }
 #foot::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 8px; background: var(--hazard); background-size: 40px 40px; animation: march 1.6s linear infinite; }
@@ -130,6 +146,12 @@ body.withlog #log { display: block; }
   <div class="plate" id="log">
     <div class="hd"><span class="t" id="logT">Work log</span><span id="logN"></span></div>
     <div id="lines"></div>
+  </div>
+
+  <div class="plate" id="notes">
+    <div class="hd"><span class="t">What this upgrade fixes</span><span id="notesBy"></span></div>
+    <h2 id="notesT"></h2>
+    <ul id="notesL"></ul>
   </div>
 
   <div class="plate" id="prog">
@@ -273,18 +295,47 @@ function fitTitle() {
 }
 fitTitle(); if (document.fonts) document.fonts.ready.then(fitTitle);
 
+// the upgrading model's notes (/api/stream "notes"; null: none for this upgrade). Text nodes only: it is never HTML
+let shown = "null";
+function showNotes(n) {
+  if (JSON.stringify(n) === shown) return;
+  shown = JSON.stringify(n);
+  document.body.classList.toggle("withnotes", !!n);
+  if (n) {
+    $("notesT").textContent = n.title; $("notesT").hidden = !n.title;
+    $("notesBy").textContent = n.by ? `written by ${n.by}` : "";
+    $("notesL").replaceChildren(...n.fixes.map(f => {
+      const li = document.createElement("li"), [, was, now] = f.match(/^(.+?)\s*(?:->|\u2192)\s*(.+)$/) || [];
+      if (!now) { li.textContent = f; return li; }
+      const i = document.createElement("i"), b = document.createElement("b");
+      i.textContent = was; b.textContent = "\u2192"; li.append(i, b, now);
+      return li;
+    }));
+    fitNotes();
+  }
+  fitTitle();
+}
+function fitNotes() {      // as large as fits: few short fixes are read from a phone, five long ones still fit
+  const u = $("notesL");
+  for (let px = 42; px >= 22; px--) { u.style.fontSize = px + "px"; if (u.scrollHeight <= u.clientHeight) break; }
+}
+if (document.fonts) document.fonts.ready.then(fitNotes);
+
 // the show's counters from the monitor (/api/stream): "Self-upgrade #8", and the bottom bar when ?msg= is not set
 async function counters() {
   try {
     const c = await (await fetch("/api/stream", { cache: "no-store" })).json();
     if (mode === "upgrading" && !Q.has("title")) $("tag").textContent = `Self-upgrade #${Math.max(1, c.upgrades)} in progress`;
+    if (mode === "upgrading") showNotes(c.notes || null);
     // no stream hours on the cards: the times are not kept regularly, so the screens never promise one
     if (!Q.has("msg") && c.run_no) {
       $("msg").textContent = `Run #${c.run_no} · ${c.upgrades} self-upgrade${c.upgrades === 1 ? "" : "s"} so far`;
     }
   } catch (e) { /* opened as a file, or the monitor is down: keep the defaults */ }
 }
-counters(); setInterval(counters, 15000);
+counters(); setInterval(counters, mode === "upgrading" ? 3000 : 15000);
+// OBS keeps this page loaded between upgrades: going on air drops what an earlier one left here and asks again
+addEventListener("obsSourceActiveChanged", e => { if (mode === "upgrading" && e.detail.active) { showNotes(null); counters(); } });
 </script>
 </body>
 </html>

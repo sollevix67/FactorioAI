@@ -103,6 +103,7 @@ class RealClock:
         self.real: list[float] = []          # real seconds played at each sample
         self.last_t: float | None = None
         self.played = 0.0
+        self.earned: dict[str, float] = {}   # achievement id -> the game minute the log first shows it
 
     def update(self) -> "RealClock":
         try:
@@ -133,7 +134,23 @@ class RealClock:
                 if not self.ticks or tick >= self.ticks[-1]:
                     self.ticks.append(tick)
                     self.real.append(self.played)
+            if b'"type":"stats"' in line[:400]:
+                try:
+                    self._earn(json.loads(line).get("data") or {})
+                except (ValueError, TypeError, AttributeError):
+                    pass                     # a cut or odd line
         return self
+
+    def _earn(self, stats: dict) -> None:
+        """The game's milestones, and the packs machines made (hand-crafted ones left out), from a production
+        reading. The log only grows, so what is earned stays earned through bot restarts and save reloads."""
+        for mid, tick in dict(stats.get("milestones") or {}).items():
+            self.earned.setdefault(mid, tick / 3600)
+        items = dict(stats.get("items") or {})
+        for aid, pack in MACHINE_MADE.items():
+            row = items.get(pack) or {}
+            if (row.get("made") or 0) - (row.get("hand_made") or 0) >= MACHINE_MADE_BAR:
+                self.earned.setdefault(aid, stats["tick"] / 3600)
 
     def now(self, wall: float) -> float:
         """Real seconds played up to `wall` (the clock runs on while actions keep coming)."""
@@ -210,42 +227,53 @@ def _short_action(a: dict) -> str:
     return " ".join(f"{k}={v}" for k, v in keep.items())[:120]
 
 
-# The road to the rocket (bots/brain/roadmap.py), in order, and the task milestone that means the same thing: a run
-# from before the bot stamped its stages borrows that milestone's time. "oil" is left out on purpose: it fires when
-# crude is first pumped, long before the stage (pumpjacks and a refinery) is done.
-STAGE_ORDER = ["Power and labs", "Red science automated", "Green science automated", "Workshop floor and electric mines",
-               "Oil: pumpjacks and a refinery", "Blue science automated", "Purple science automated",
-               "Yellow science automated", "Rocket silo researched", "Silo built", "Rocket parts", "Rocket launched"]
-STAGE_MILESTONE = {"Power and labs": "power-on", "Red science automated": "red-auto",
-                   "Green science automated": "green-auto", "Blue science automated": "blue-auto",
-                   "Purple science automated": "purple-auto", "Yellow science automated": "yellow-auto",
-                   "Rocket silo researched": "silo", "Rocket launched": "rocket"}
+# What viewers see earned, along the road to the rocket: (id, label on the ladder or None, name, what it means).
+# One with a label is a stage of the ladder; the others only pop up. The ids are the task's milestones, plus the three
+# below. Milestones the crew earns by hand (the first technologies, researched with hand-crafted packs) are left out.
+ACHIEVEMENTS = [
+    ("power-on", "Power", "Power on", "The first steam engine is making electricity"),
+    ("red-auto", "Red sci", "Red science automated", "Machines make it on their own, not by hand"),
+    ("green-auto", "Green sci", "Green science automated", "Machines make it on their own, not by hand"),
+    ("science-30", None, "Red and green at 30 a minute", "Machines make 30 packs of each, every minute"),
+    ("oil", None, "Oil is flowing", "The first pumpjack is bringing up crude oil"),
+    ("plastics", None, "Plastic unlocked", "The labs worked out how to make it from oil and coal"),
+    ("plastic-auto", "Plastic", "Plastic automated", "Chemical plants make 30 bars a minute"),
+    ("blue-tech", None, "Blue science unlocked", "The labs are done: now it needs a factory"),
+    ("blue-auto", "Blue sci", "Blue science automated", "Machines make it on their own, not by hand"),
+    ("purple-tech", None, "Purple science unlocked", "The labs are done: now it needs a factory"),
+    ("purple-made", "Purple sci", "Purple science automated", "Machines have made the first 50 packs"),
+    ("purple-auto", None, "Purple science at 10 a minute", "The purple factory is up to speed"),
+    ("yellow-tech", None, "Yellow science unlocked", "The labs are done: now it needs a factory"),
+    ("yellow-made", "Yellow sci", "Yellow science automated", "Machines have made the first 50 packs"),
+    ("yellow-auto", None, "Yellow science at 10 a minute", "The yellow factory is up to speed"),
+    ("silo", "Silo tech", "Rocket silo unlocked", "The last research before the rocket is done"),
+    ("silo-built", "Silo", "Rocket silo built", "Now it needs 100 rocket parts"),
+    ("rocket", "Launch", "Rocket launched", "From nothing to space"),
+]
+STAGES = [a[0] for a in ACHIEVEMENTS if a[1]]
+# The purple and yellow milestones ask for 10 a minute, more than their first factories are built for (6): run
+# 20261204-125903 made 768 purple packs without one. Their stage is the first packs machines made instead.
+MACHINE_MADE = {"purple-made": "production-science-pack", "yellow-made": "utility-science-pack"}
+MACHINE_MADE_BAR = 50
 
 
-def stage_splits(live: dict) -> dict[str, float]:
-    """The game minute each roadmap stage was first cleared: the bot's own stamp, else the matching milestone."""
-    out: dict[str, float] = {}
-    for name, m in (live.get("stage_minutes") or {}).items():
-        if isinstance(m, (int, float)):
-            out[name] = round(float(m), 2)
-    for s in (live.get("roadmap") or {}).get("stages") or []:
-        if s.get("done") and isinstance(s.get("done_minute"), (int, float)):
-            out.setdefault(s.get("name"), round(float(s["done_minute"]), 2))
-    ms = live.get("milestones") or {}
-    now_done = {s.get("name") for s in (live.get("roadmap") or {}).get("stages") or [] if s.get("done")}
-    for name, mid in STAGE_MILESTONE.items():
-        if mid.endswith("-auto"):
-            # a science stage is the game's automated milestone (hand-crafted packs never count). Bots before
-            # 2026-11-25 stamped it from the production statistics, crafting included: run 20261124-165213 said
-            # red science at minute 27.4, the game's milestone came at 50.5
-            if isinstance(ms.get(mid), (int, float)):
-                out[name] = round(ms[mid] / 3600, 2)
-            elif name not in now_done:
-                out.pop(name, None)
-            continue
-        if name not in out and isinstance(ms.get(mid), (int, float)):
-            out[name] = round(ms[mid] / 3600, 2)
-    return out
+def earned(live: dict) -> dict[str, float]:
+    """Achievement id -> game minute, from the bot's live file: the game's milestones and the bot's silo stamp.
+    RealClock.earned (the action log) has the rest, and goes first where both know."""
+    out = {k: v / 3600 for k, v in (live.get("milestones") or {}).items() if isinstance(v, (int, float))}
+    silo = (live.get("stage_minutes") or {}).get("Silo built")
+    return {**out, "silo-built": silo} if isinstance(silo, (int, float)) else out
+
+
+def achievements(got: dict[str, float], clock: RealClock) -> list[dict]:
+    """The overlay's achievements in road order; `at` is in real minutes. The stage in hand is the one after the
+    furthest cleared, so a skipped one never holds up the ladder."""
+    real = real_minutes(clock, got)
+    far = max((i for i, aid in enumerate(STAGES) if aid in got), default=-1)
+    now = STAGES[far + 1] if far + 1 < len(STAGES) else None
+    return [{"id": aid, "short": label, "name": name, "line": line, "done": aid in got, "at": real.get(aid),
+             "status": "done" if aid in got else "now" if aid == now else "todo"}
+            for aid, label, name, line in ACHIEVEMENTS]
 
 
 def personal_best(runs: list[tuple[str, dict]]) -> dict | None:
@@ -254,13 +282,13 @@ def personal_best(runs: list[tuple[str, dict]]) -> dict | None:
     best: dict[str, float] = {}
     pb = None
     for rid, sp in runs:
-        sp = {k: v for k, v in sp.items() if k in STAGE_ORDER}
+        sp = {k: v for k, v in sp.items() if k in STAGES}
         if not sp:
             continue
         for k, v in sp.items():
             best[k] = min(best.get(k, v), v)
-        far = max(STAGE_ORDER.index(k) for k in sp)
-        key = (far, -sp[STAGE_ORDER[far]])
+        far = max(STAGES.index(k) for k in sp)
+        key = (far, -sp[STAGES[far]])
         if pb is None or key > pb[0]:
             pb = (key, rid, sp)
     if pb is None:
@@ -335,6 +363,26 @@ def stream_schedule(path: Path) -> dict | None:
     return {"start": sched["start"], "end": sched["end"], "tz": tz}
 
 
+def upgrade_notes(watch: Path) -> dict | None:
+    """What the model doing this self-upgrade wrote for viewers (runs/watch/upgrade_notes.json, written by
+    stream/watchdog.py --upgrade-notes or by its fix session). None unless the notes carry the current upgrade's
+    number and are newer than the counters' last reset, so an earlier upgrade's notes never show."""
+    f, st = watch / "upgrade_notes.json", _json(watch / "stats.json") or {}
+
+    def short(v, n: int) -> str:
+        v = " ".join(str(v or "").split())
+        return v if len(v) <= n else v[: n - 1].rstrip() + "\u2026"
+    try:
+        n = _json(f)
+        written = time.strftime("%Y%m%d-%H%M%S", time.gmtime(f.stat().st_mtime))
+        if int(n["upgrade"]) != int(st.get("upgrades") or 0) or written < (st.get("since") or ""):
+            return None
+        fixes = [short(x, 170) for x in n["fixes"] if str(x or "").strip()] if isinstance(n["fixes"], list) else []
+        return {"title": short(n.get("title"), 80), "fixes": fixes[:5], "by": short(n.get("by"), 40)} if fixes else None
+    except (OSError, TypeError, KeyError, ValueError, AttributeError):
+        return None
+
+
 class Runs:
     def __init__(self, root: Path):
         self.root = Path(root)
@@ -372,9 +420,10 @@ class Runs:
             om = self._cached(o / "meta.json", "meta", lambda p: {k: (_json(p) or {}).get(k) for k in ("task", "map")}) or {}
             if om.get("task") != meta.get("task") or (same_map and om.get("map") != meta.get("map")):
                 continue
-            sp = self._cached(o / "bot_live.json", "splits", lambda p: stage_splits(_json(p) or {}))
+            sp = self._cached(o / "bot_live.json", "earned", lambda p: earned(_json(p) or {}))
             if sp:                                       # raced in real time: each run's own clock
-                sp = real_minutes(self.clock(o), sp)
+                clock = self.clock(o)
+                sp = real_minutes(clock, {**sp, **clock.earned})
             if sp:
                 others.append((o.name, sp))
                 maps[o.name] = om.get("map")
@@ -417,8 +466,8 @@ class Runs:
 
     def overlay(self, d: Path, same_map: bool = False) -> dict:
         """What the stream overlay shows, light enough to ask for every second: the bot's live state, the task's
-        milestones, the score (from the last few lines of the action log only), this run's stage splits and the
-        personal best to race."""
+        milestones, the score (from the last few lines of the action log only), this run's achievements and
+        the personal best to race."""
         meta = _json(d / "meta.json") or {}
         task = meta.get("task_config") or {}
         tail = _tail_lines(d / "actions.jsonl", 6000)
@@ -455,10 +504,8 @@ class Runs:
                                for m in (task.get("score") or {}).get("milestones", [])],
                 "score": (result or {}).get("score", last.get("score")), "finished": bool(result),
                 "stale": stale, "live": out, "now": time.time(),
-                "splits": stage_splits(live), "pb": self.personal_best(d, same_map), "real": real,
-                "splits_real": real_minutes(clock, stage_splits(live)),
-                "milestones_real": real_minutes(clock, {k: v / 3600 for k, v in (live.get("milestones") or {}).items()
-                                                        if isinstance(v, (int, float))}),
+                "achievements": achievements({**earned(live), **clock.earned}, clock),
+                "pb": self.personal_best(d, same_map), "real": real,
                 "stream": self.stream_counters(d)}
 
     def stream_counters(self, d: Path | None = None) -> dict:
@@ -565,7 +612,8 @@ def _handler(runs: Runs):
                         return self._send(404, b'{"error":"no plan"}', "application/json")
                     return self._send(200, f.read_bytes(), "application/json")
                 if path == "/api/stream":
-                    return self._send(200, json.dumps(runs.stream_counters()).encode(), "application/json")
+                    out = {**runs.stream_counters(), "notes": upgrade_notes(runs.root / "watch")}
+                    return self._send(200, json.dumps(out).encode(), "application/json")
                 if path == "/api/runs":
                     return self._send(200, json.dumps(runs.listing()).encode(), "application/json")
                 if path.startswith("/api/runs/"):
