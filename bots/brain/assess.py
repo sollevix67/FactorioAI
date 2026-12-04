@@ -607,6 +607,9 @@ def _circuits_to_spare(crew) -> bool:
     w = getattr(crew, "w", None)
     if "blue-auto" not in (getattr(w, "milestones", None) or {}):
         return False
+    from .overseer import lacking
+    if lacking(crew, "advanced-circuit"):              # (used counts only what arrives: an emptied belt looks spare)
+        return False
     st = ((getattr(w, "stats", None) or {}).get("items") or {}).get("advanced-circuit") or {}
     return float(st.get("made_per_min") or 0) - float(st.get("used_per_min") or 0) >= SWAP_CIRCUITS_SPARE
 

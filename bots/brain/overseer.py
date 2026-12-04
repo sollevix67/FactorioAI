@@ -382,7 +382,7 @@ def lacking(crew, item: str) -> str | bool | None:
     """Which machines stand without this item, as the last patrol saw them (a text); False: none does, so it is not
     short however little of it is made; None: not known (a raw resource, a plate, or nobody looked). Stream 1204: the
     overseer saw "sulfur made 2/min of 5", with every sulfur plant full and blue science waiting for red circuits."""
-    if item == "coal" or item.endswith("-science-pack") or item in RAW_OF or item in RAW_OF.values():
+    if item == "coal" or item in RAW_OF or item in RAW_OF.values():
         return None
     sites = [s for s in getattr(getattr(crew, "base", None), "sites", []) if getattr(s, "lack", None) is not None]
     hit = [(s.lack[item], s) for s in sites if s.lack.get(item)]

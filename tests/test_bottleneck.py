@@ -51,7 +51,7 @@ def test_what_no_machine_stands_without_is_not_short():
              "transport-belt": {"made_per_min": 3, "used_per_min": 15}}
     c = _crew(stats)
     c.base = SimpleNamespace(sites=[SimpleNamespace(id=7, kind="factory", params={"item": GREEN},
-                                                    lack={"transport-belt": 3})])
+                                                    lack={"transport-belt": 3, GREEN: 2})])
     green = next(p for p in overseer.bottleneck_chain(c)["packs"] if p["pack"] == GREEN)
     assert [x["item"] for x in green["chain"]] == [GREEN, "transport-belt"]
     assert "3 machine(s) of site 7" in green["root"]
