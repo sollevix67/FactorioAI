@@ -118,7 +118,12 @@ def near_field(crew, resource: str, want: float, into: str, cleared: bool = Fals
     failed = (getattr(crew, "__dict__", {}).get("_field_failed") or {}).get(resource)
     if not cleared and failed is not None and getattr(crew, "_minute", lambda: 0.0)() - failed < FIELD_RETRY_MIN:
         return None                                  # one failed lately: rows meanwhile
-    n = max(NEAR_FIELD_LEAST, min(NEAR_FIELD_MOST, math.ceil(want / ELECTRIC_ORE)))
+    least = NEAR_FIELD_LEAST
+    if resource in ("iron-ore", "copper-ore") and "chemical-science-pack" in (getattr(crew.kn, "researched", None) or ()):
+        # every blue-science block takes more plates, and a field costs the crew the same 8 minutes whatever its size.
+        # Stream run 1204, minute 270: a third 4-drill iron field while the 8-drill one ran out of ore
+        least = 2 * NEAR_FIELD_LEAST
+    n = max(least, min(NEAR_FIELD_MOST, math.ceil(want / ELECTRIC_ORE)))
     return {"do": "build", "module": "outpost", "resource": resource, "count": n, "near_base": True,
             **({"into": "chest"} if into == "chest" and resource != "coal" else {})}
 
