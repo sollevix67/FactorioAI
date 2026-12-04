@@ -5035,6 +5035,11 @@ def backs_up(crew, item: str, got: float) -> bool:
 
 def field_not_needed(crew, item: str) -> str | None:
     """Why a field queued for the bus head is not built after all (asked as it is about to start), or None."""
+    if item == "steel-plate":
+        dry = next((c for c in crew.base.of("smelter_column") if c.params.get("resource") == "iron-plate" and any(
+            pt.get("item") == "iron-plate" and not pt.get("fed") for pt in c.params.get("ports") or [])), None)
+        if dry is not None:                           # stream run 1204, minute 354: a second column of 12
+            return f"steel column site {dry.id} waits for iron: another one would too"
     found = head_port_for(crew, item)
     if found is None or not found[1].get("fed"):
         return None
