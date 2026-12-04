@@ -3123,7 +3123,10 @@ def order_check(crew, z, now: float) -> str:
     if f is None:
         return ""
     asked = z.__dict__.setdefault("order_asked", {})
-    if now - asked.get(f["key"], -1e9) < ORDER_ASK_MIN:
+    # a step's research and its build are two questions: the oil block stood 12 minutes after its last research (stream
+    # run 1204, minute 229) because that research had been asked for just before
+    asking = f["key"] + (":research" if f["state"] == "waiting" else "")
+    if now - asked.get(asking, -1e9) < ORDER_ASK_MIN:
         return ""
     why = f"zones: build order step {f['n']}, {f['key']}"
     goals: list[dict] = []
@@ -3164,7 +3167,7 @@ def order_check(crew, z, now: float) -> str:
     moved = [g for g in goals if _promote(crew, g)]
     ok = [g for g in goals if g not in moved and _propose_front(crew, g)]
     if ok or moved:
-        asked[f["key"]] = now
+        asked[asking] = now
         _first_feeds(crew)
         return f"zones: build order step {f['n']} ({f['key']}) " + ("moved up in the queue" if moved else "queued")
     return ""
