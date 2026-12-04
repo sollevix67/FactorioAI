@@ -631,6 +631,13 @@ def electric_swap_alerts(crew) -> list[dict]:
     can = getattr(crew, "can_obtain", None)
     if not _circuits_to_spare(crew):
         return []                                     # blue science first: it runs on the same advanced circuits
+    try:
+        from . import build_order
+        front = build_order.front(crew.zones, crew)
+    except Exception:  # noqa: BLE001 - stub crews, no floorplan
+        front = None
+    if front is not None and front["state"] == "next":
+        return []        # the next science first: two small mines took 25 minutes before purple (eval purple-6)
     for s in cands[:3]:
         g = swap_goal(crew, s)
         n = max(1, int(g["power_kw"] // 180))
