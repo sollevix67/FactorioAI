@@ -111,8 +111,11 @@ def ore_alerts(crew) -> list[dict]:
                     "where it stands")
         soon = _ore_soon(crew, r, o)
         if not soon and not o["room_for_more"] and o["fix"].get("do") == "build" and (
-                o.get("minutes_left") or 1e9) >= ORE_SOON_MIN and _stranded(crew, r):
-            continue                                  # the mines we have stand full: a far patch brings nothing
+                o.get("minutes_left") or 1e9) >= ORE_SOON_MIN and (
+                _stranded(crew, r) or r in ("iron-ore", "copper-ore")):
+            # the mines we have stand full, or the plate is not short (_ore_soon) and the ore lasts: a far patch brings
+            # nothing. Eval purple-3: 30 minutes on one 348 tiles out
+            continue
         out.append({"level": "urgent" if soon else "warn", "key": f"ore-soon-{r}" if soon else f"ore-{r}",
                     "what": what + (f" ({soon}: queued now, the base must not wait for it)" if soon else ""),
                     "fix": o["fix"]})

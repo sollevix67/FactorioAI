@@ -484,3 +484,16 @@ def test_an_inserter_boxed_in_on_every_side_still_gets_a_pole_two_tiles_away():
     crew.kn.unlocked.add("medium-electric-pole")                        # a medium pole reaches 3 tiles
     kind, spot = crew._pole_plan((0, 0))[0]
     assert kind == "medium-electric-pole" and max(abs(spot[0]), abs(spot[1])) == 3
+
+
+def test_a_coal_belt_that_starts_with_an_inserter_is_booked_at_what_it_lifts():
+    """Stream run 1204: one burner inserter off a 120/min coal line fed two stations and a copper column."""
+    from brain.crew import Crew
+    c = object.__new__(Crew)
+    line = {"item": "coal", "source": (0.5, 0.5), "tiles": [(0, 0)]}
+    a = {"item": "coal", "source": (2, 0), "to_site": 1, "tap_of": line, "ins": ((1, 0), "west", "burner-inserter"),
+         "port": {"per_minute": 30}}
+    b = {"item": "coal", "source": (5, 5), "to_site": 2, "tap_of": a, "ins": None, "port": {"per_minute": 18}}
+    c.links = [a, b]
+    c._source_rate = lambda root, item: 120.0
+    assert c._budget("coal") == {(0.5, 0.5): [48.0, 35.0]}

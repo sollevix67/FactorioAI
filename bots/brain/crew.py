@@ -5866,7 +5866,7 @@ class Crew:
             if root not in out:
                 out[root] = [0.0, self._source_rate(root, it)]
             return out[root]
-        boosts = []
+        boosts, lifts = [], {}
         for ln in self.links:
             it = ln.get("item")
             if it is None or (item is not None and it != item) or ln.get("kind") in ("trunk", "science"):
@@ -5877,6 +5877,14 @@ class Crew:
             root = self._coal_root(ln)
             if root is not None:
                 row(root, it)[0] += float((ln.get("port") or {}).get("per_minute") or 0)
+                if it == "coal" and "to_site" not in (self._tapped(ln) or {}):      # it draws on the source itself
+                    lifts.setdefault(root, []).append(ln.get("ins"))
+        for root, ins in lifts.items():               # a belt that starts with an inserter carries no more than it lifts.
+            # Stream run 1204: one burner inserter fed two power stations and the copper column off a 120/min coal line;
+            # it was booked as plenty and the column stood cold for 40 minutes beside full coal chests
+            if all(i and i[0] is not None for i in ins):
+                out[root][1] = min(out[root][1], sum(self.INSERTER_LINK_PER_MIN.get(i[2] if len(i) > 2 else "inserter", 45.0)
+                                                     for i in ins))
         got: dict[int, float] = {}                    # what was fed into each belt already
         for ln, it in boosts:                         # after every port is counted: what each chain lacks
             src = row(self._coal_root(ln) or tuple(ln["source"]), it)    # a tap's boost: the tapped belt's source
@@ -7525,7 +7533,9 @@ class Crew:
         heads = {tuple(l["start"]) for _, l in self.lines()}   # a tap's inserter never takes a line's head-on start
         starts: dict = {}
         # a port that takes more than one inserter moves (the bus head): a line's tail or a splitter well first
-        big = float(port.get("per_minute") or 0) > self.INSERTER_LINK_PER_MIN["inserter"] and port.get("bus_head")
+        # (... and coal's: more ports tap its belt later)
+        big = port.get("item") == "coal" or (port.get("bus_head") and float(port.get("per_minute") or 0) >
+                                             self.INSERTER_LINK_PER_MIN["inserter"])
         ins_extra = 30.0 if big else 0.0
         for c, key, label, cost, owner in cands:
             ln = self.line_at(key) if owner is None else None

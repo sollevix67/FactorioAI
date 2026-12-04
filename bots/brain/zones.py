@@ -1844,7 +1844,7 @@ class Zones:
             self._carry_over(n - 1, n, seg, log)
         if seg.bus is not None:                  # the planned bus's land: no organic belt or pole crosses it now
             self.bus_tiles = set(self.__dict__.get("bus_tiles") or set()) | \
-                {t for e in seg.bus.entities for t in e.tiles}
+                {t for e in seg.bus.entities for t in e.tiles} | line_ends(seg.bus)
             self._refresh()
         if log:
             log(f"[zones] segment {n} open: {len(seg.blocks)} blocks "
@@ -4970,6 +4970,15 @@ def head_chain(crew, pt) -> list[dict]:
 
 
 WAIT_SHARE = 0.15         # an item is short once this share of the machines that take it stand without ingredients
+
+
+def line_ends(bus) -> set[Tile]:
+    """The free tiles the bus's lines end towards: a belt laid there later is fed by the line. Eval purple-1: the brick
+    line ended towards (85, -147), a coal trunk crossed that tile, and bricks put out six sites' furnaces."""
+    ahead = {"north": (0, -1), "south": (0, 1), "east": (1, 0), "west": (-1, 0)}
+    tiles = {t for e in bus.entities for t in e.tiles}
+    return {(t[0] + ahead[e.dir][0], t[1] + ahead[e.dir][1]) for e in bus.entities
+            if e.name.endswith(("belt", "splitter")) and e.kind != "ug-in" and e.dir in ahead for t in e.tiles} - tiles
 
 
 def users_wait(crew, item: str) -> bool | None:

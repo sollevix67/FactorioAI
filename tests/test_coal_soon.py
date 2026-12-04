@@ -16,6 +16,8 @@ def test_no_far_outpost_while_the_mines_we_have_stand_full(monkeypatch):
     crew = SimpleNamespace(base=SimpleNamespace(sites=[mine], powered_poles=lambda: []), kn=SimpleNamespace(unlocked=set()))
     assert assess.ore_alerts(crew) == []
     mine.health = {"working": 10}
+    assert assess.ore_alerts(crew) == []          # copper is not short and its ore lasts: no far field (eval purple-3)
+    look["copper-ore"]["minutes_left"] = 60       # ... until it runs out
     assert [a["key"] for a in assess.ore_alerts(crew)] == ["ore-copper-ore"]
 
 

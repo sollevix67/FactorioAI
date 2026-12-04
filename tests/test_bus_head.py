@@ -273,3 +273,9 @@ def test_the_field_of_a_starving_head_goes_before_the_next_block():
     crew.urgent[:] = [block, field]
     zones._first_feeds(crew)
     assert crew.urgent == [block, field]
+
+
+def test_the_tile_a_bus_line_ends_towards_is_kept_free():
+    scan, w, z, seg = fresh_zones()
+    ends = zones.line_ends(seg.bus)
+    assert ends and ends <= z.bus_tiles and not ends & {t for e in seg.bus.entities for t in e.tiles}
