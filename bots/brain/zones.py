@@ -4983,7 +4983,7 @@ def head_supply(crew, n: int, now: float | None = None) -> str:
         except Exception:  # noqa: BLE001 - a stub crew
             short = want - got
         try:
-            spare = crew.spare_rate(item)
+            spare = crew.spare_rate(item, lines=True) if item == "steel-plate" else crew.spare_rate(item)
         except Exception:  # noqa: BLE001 - a stub crew
             spare = want
         if spare < short and now - asked.get(item, -1e9) >= HEAD_ASK_MIN:
@@ -5163,7 +5163,7 @@ def input_goal(item: str, per_min: float, why: str, crew=None) -> dict:
         # onto one belt: from a chest per furnace the head's belt got one furnace's 3.75 a minute while 12 stood full
         # (eval steady-bus-20, 828074920). The crew's own steel column keeps its chests
         return {"do": "build", "module": "smelter_column", "resource": "iron-plate", "count": count, "into": "line",
-                "reflex": why}
+                "for_head": item, "reflex": why}
     if item in ("stone", "stone-brick"):       # a stone mine (into furnaces for bricks)
         return {"do": "build", "module": "electric_mine", "resource": "stone", "count": 4,
                 "into": "furnace" if item == "stone-brick" else "chest", "reflex": why}

@@ -2713,6 +2713,9 @@ class Crew:
                 msg += "; " + self.link()
             except BuildError as exc:
                 msg += f"; linking its inputs failed for now: {str(exc)[:120]}"
+        if site.kind == "smelter_column" and params.get("for_head"):   # steel for the bus: its line goes on there now
+            site.params["for_head"] = params["for_head"]
+            msg += self._feed_head(site)
         return msg
 
     def _note_full(self, module: str, params: dict, exc: Exception) -> None:
@@ -3112,12 +3115,14 @@ class Crew:
                  f"factory within {self.BAD_PLACE_TILES:.0f} tiles of ({site.centre[0]:.0f}, {site.centre[1]:.0f}) "
                  "unless its route probe passes")
 
-    def spare_rate(self, item: str) -> float:
+    def spare_rate(self, item: str, lines: bool = False) -> float:
         """What the free sources of an item could still give a minute: an unused chest or line all it gets, a
-        used line what its links leave over."""
+        used line what its links leave over. `lines`: only those (a chest per furnace fills no belt)."""
         budget = self._budget(item)
         out = 0.0
         for x, y, s in self._free_outputs(item, None):
+            if lines and not s.params.get("line"):
+                continue
             load, supply = budget.get((x, y)) or [0.0, self._source_rate((x, y), item)]
             out += max(0.0, supply - load)
         return out
@@ -3481,7 +3486,7 @@ class Crew:
         items = (getattr(self.w, "stats", None) or {}).get("items")
         if not items:                                  # no production statistics read yet: nothing says it does not
             return True
-        return float((items.get(pack) or {}).get("made_per_min") or 0) >= 1.0 or any(
+        return float((items.get(pack) or {}).get("made_per_min") or 0) >= 5.0 or any(
             (s.health or {}).get("full_output") for s in self.base.sites
             if s.kind in ("factory", "workshop") and (s.params or {}).get("item") == pack)
 

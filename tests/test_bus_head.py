@@ -155,7 +155,7 @@ def test_a_short_steel_head_port_gets_a_column_sized_to_the_gap_every_time_it_ru
     z.head_asked = {}
     site.params["ports"].append({"item": "steel-plate", "per_minute": 30.0, "planned_per_minute": 30.0,
                                  "end": list(pt["end"]), "approach": list(pt["approach"]), "fed": None})
-    crew.spare_rate = lambda item: 0.0 if item == "steel-plate" else 1e9
+    crew.spare_rate = lambda item, **kw: 0.0 if item == "steel-plate" else 1e9
     note = zones.head_supply(crew, 1, 400.0)
     cols = [g for g in crew.urgent if g.get("module") == "smelter_column"]
     assert cols and cols[0]["resource"] == "iron-plate" and cols[0]["count"] == 8, crew.urgent   # 30/min / 3.75
