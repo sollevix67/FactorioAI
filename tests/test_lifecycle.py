@@ -100,8 +100,37 @@ def test_a_replaced_mine_feeds_the_old_belts_and_no_consumer_is_touched():
     assert ln["port"]["fed"] and tap["port"]["fed"]                       # neither consumer was relinked
     load, supply = crew._budget("iron-plate")[(0.5, 0.5)]
     assert load == 18.0 and supply == 18.0     # what the old belts lack comes in; the rest stays spare
+    end = boosts[0]["port"]["end"]
+    assert end[0] <= 12                                # before the gear factory's tap, or that would get nothing
+    boosts[0]["port"] = {"end": [20, 1], "approach": [20, 2]}
+    assert not crew.spliced((0.5, 0.5))                # joined past the tap: the tap is dry
+    boosts[0]["port"] = {"end": [5, 1], "approach": [5, 2]}
     crew._minute = lambda: 1e6
     assert crew.expire_gone() == [] and ln in crew.links                  # spliced: stays for good
+
+
+def test_a_source_that_joins_past_the_dry_ports_is_moved_before_them():
+    """Map 828074920: the coal belts balanced on paper, the chests fed in past the taps stood full, and 37 furnaces
+    had no fuel."""
+    crew, w, _ = _crew()
+    crew.base.add(Site("electric_mine", {"resource": "iron-ore", "into": "furnace"}, (0, 5),
+                       chests=[(0.5, 0.5, "iron-plate"), (0.5, 10.5, "iron-plate")],
+                       entities=[("stone-furnace", 3.0, 3.0, "north")]))
+    w.used |= {(0, 0), (0, 10)}
+    fac = crew.base.add(Site("factory", {"item": "iron-gear-wheel", "per_minute": 20}, (30, 0)))
+    gear = crew.base.add(Site("factory", {"item": "x"}, (30, 20)))
+    ln = _link(crew, (0.5, 0.5), fac.id, "iron-plate", _row(2, 25, 0), per=2.0)
+    _link(crew, (12, 0), gear.id, "iron-plate", [("belt", (12, 1), "south"), ("belt", (12, 2), "south"),
+                                                ("belt", (12, 3), "south")], per=30.0, tap_of=ln)
+    late = _link(crew, (0.5, 10.5), fac.id, "iron-plate", [("belt", (20, y), "north") for y in (3, 2, 1)], per=0.0)
+    late.update(boost_into=ln, boost_of=(0.5, 0.5))
+    late["port"].update(end=[20, 1], approach=[20, 2])
+    load, supply = crew._budget("iron-plate")[(0.5, 0.5)]
+    assert (load, supply) == (32.0, 20.75)                 # 2 of its 18.75 get to a port that lacks any
+    done, _ = crew.boost_links()
+    assert "before its first tap" in done[0]
+    [new] = [q for q in crew.links if q.get("boost_into") is ln]
+    assert new["port"]["end"][0] <= 12 and crew._budget("iron-plate")[(0.5, 0.5)] == [32.0, 32.0]
 
 
 def test_a_relink_leaves_a_belt_other_factories_tap_and_feeds_more_into_it():

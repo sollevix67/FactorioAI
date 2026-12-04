@@ -5240,9 +5240,19 @@ class Crew:
         return kept
 
     def spliced(self, root) -> bool:
-        """Has a new source been fed into the belts of this (gone) source?"""
-        root = tuple(root)
-        return any(tuple(ln.get("boost_of") or ()) == root for ln in self.links)
+        """Has a new source been fed into every belt of this (gone) source?"""
+        return not self._dry_links(root)
+
+    def _dry_links(self, root) -> list[dict]:
+        """The belts that started at a gone source and have no new one yet, joined before their first tap."""
+        return [ln for ln in self._gone_chain(root) if tuple(ln["source"]) == tuple(root)
+                and not any(q.get("boost_into") is ln and self._before_taps(q["port"], ln) for q in self.links)]
+
+    def _before_taps(self, port: dict, ln: dict) -> bool:
+        """Does a belt that joins link ln from this port join it before anything taps it? What joins a belt whose
+        source is gone after a tap gives that tap nothing. Map 828074920: coal mine 15 was mined out and its belts
+        were fed from new chests past the taps: 37 furnaces without fuel, the new chests and belts full."""
+        return not any(h.get("tap_of") is ln and self._joins_after(port, ln, h) for h in self.links)
 
     def _gone_chain(self, root) -> list[dict]:
         root = tuple(root)
@@ -5262,8 +5272,9 @@ class Crew:
                 continue
             if self.spliced(root) or now - t < self.SPLICE_WAIT_MIN:
                 continue
-            n = self._take_up(chain)
-            self.gone_roots().pop(root, None)
+            n = self._take_up(self._dry_links(root))
+            if not self._gone_chain(root):
+                self.gone_roots().pop(root, None)
             notes.append(f"the {item} belts of a removed source at {list(root)} got no new source in "
                          f"{self.SPLICE_WAIT_MIN:.0f} min: taken up ({n} link(s)), linked afresh")
         for ln in self._circles():
@@ -5762,12 +5773,12 @@ class Crew:
 
     _root = _coal_root
 
-    def _budget(self, item: str | None = None) -> dict[tuple, list[float]]:
+    def _budget(self, item: str | None = None, gives: dict | None = None) -> dict[tuple, list[float]]:
         """{source: [a minute the ports it feeds take, a minute it gets]} for every chain (of one item). A
         source fed into another chain (a boost) gives that chain what it is short of, and keeps the rest: the
         boosted belt backs up once full, and the source's line or chest has the rest for other links (run
         20261125-214645: a 487/min line boosted into a steel column short of 37.5/min was booked whole, and
-        stood 43/52 machines blocked while it counted as fully used)."""
+        stood 43/52 machines blocked while it counted as fully used). gives: filled with {id(boost): what it gives}."""
         out: dict[tuple, list[float]] = {}
 
         def row(root: tuple, it: str) -> list[float]:
@@ -5785,15 +5796,51 @@ class Crew:
             root = self._coal_root(ln)
             if root is not None:
                 row(root, it)[0] += float((ln.get("port") or {}).get("per_minute") or 0)
+        got: dict[int, float] = {}                    # what was fed into each belt already
         for ln, it in boosts:                         # after every port is counted: what each chain lacks
             src = row(self._coal_root(ln) or tuple(ln["source"]), it)    # a tap's boost: the tapped belt's source
             give = max(0.0, src[1] - src[0])
             if ln.get("boost_of") is not None:
                 chain = row(tuple(ln["boost_of"]), it)
                 give = min(give, max(0.0, chain[0] - chain[1]))
+                into = ln.get("boost_into")
+                if isinstance(into, dict) and (ln.get("port") or {}).get("approach"):
+                    # no more than the ports past its join take: the ones before it get none of it. Map 828074920:
+                    # the coal belts balanced on paper, their new chests and belts stood full, 37 furnaces were dry
+                    give = min(give, max(0.0, self._past_join(into, ln["port"]) - got.get(id(into), 0.0)))
+                    got[id(into)] = got.get(id(into), 0.0) + give
+                if gives is not None:
+                    gives[id(ln)] = give
                 chain[1] += give
             src[0] += give
         return out
+
+    def _past_join(self, ln: dict, port: dict | None) -> float:
+        """What the ports of belt ln take a minute past where a belt from `port` joins it (None: all of them): its own,
+        and those of every belt that taps it from there on."""
+        load, todo, seen = 0.0, [(ln, port)], []
+        while todo:
+            q, pt = todo.pop()
+            if any(q is x for x in seen):
+                continue
+            seen.append(q)
+            load += float((q.get("port") or {}).get("per_minute") or 0)
+            for h in self.links:
+                if h.get("boost_into") is None and (
+                        h.get("tap_of") is q and (pt is None or not self._joins_after(pt, q, h))
+                        or h.get("tap_site") is not None and (q.get("port") or {}).get("fuel")
+                        and h["tap_site"] == q.get("to_site")):
+                    todo.append((h, None))
+        return load
+
+    def _joins_after(self, port: dict, ln: dict, tap: dict) -> bool:
+        """Does a belt from `port` join link ln after the belt `tap` takes from it (that tap gets none of it)?"""
+        if port.get("head"):
+            return False
+        at = {tuple(s[1]): i for i, s in enumerate(ln.get("steps") or [])}
+        (ex, ey), (ax, ay) = port["end"], port["approach"]
+        join, took = at.get((2 * ex - ax, 2 * ey - ay)), at.get(tuple(tap["source"]))
+        return join is not None and took is not None and join > took
 
     def _coal_budget(self) -> dict[tuple, list[float]]:
         return self._budget("coal")
@@ -6151,9 +6198,17 @@ class Crew:
                 continue
             site = self.base.get(chain[0]["to_site"])
             taps = self._boost_taps(item, root, site)
+            targets = self._sideload_ports(chain, item)
+            ahead = [t for t in targets if tuple(t[1]["source"]) == tuple(root) and self._before_taps(*t)]
+            moved = self._move_boost(root, item, ahead, site) if self._may_retry(key) else None
+            if moved:
+                done.append(moved)
+                continue
             if not spare and not taps:
                 continue
-            targets = self._sideload_ports(chain, item)
+            dry = self._dry_links(root) if tuple(root) in self.gone_roots() else []
+            if dry:
+                targets = [q for q in targets if any(q[1] is ln for ln in dry) and self._before_taps(*q)]
             # a failure from before taps were tried (its reason names no tap) is void once a tap is there
             no_tap_before = taps and "tap" not in ((self._link_fails.get(tuple(key)) or {}).get("reason") or "")
             if not self._may_retry(key) and not (targets and self._no_join_before(key)) and not no_tap_before:
@@ -6163,8 +6218,13 @@ class Crew:
             rec = None
             # the nearest side-joins first; then the three nearest again with a wide detour (run 20261122-133537:
             # "no belt route from a spare ... source to the side of its belts" on every build, mines standing full)
-            order = [(t, 40) for t in sorted(targets, key=near)[:self.BOOST_TRIES]] + \
-                [(t, 70) for t in sorted(targets, key=near)[:3]]
+            # (first of all where the whole chain gets it: before the first tap of the belt from its source; past one
+            # only where nothing was fed in yet: the chain is short for the ports before it then)
+            targets = [t for t in targets if any(t is a for a in ahead)
+                       or not any(q.get("boost_into") is t[1] for q in self.links)]
+            ahead = [t for t in ahead if any(t is q for q in targets)]
+            order = ([(t, 40) for q in (ahead, targets) for t in sorted(q, key=near)[:self.BOOST_TRIES]]
+                     + [(t, 70) for t in sorted(ahead or targets, key=near)[:3]])
             for (port, ln), margin in order:
                 srcs = sorted(spare, key=lambda q: math.dist(q[:2], port["end"]))[:3]
                 plan = self._plan_link(port, srcs, taps, margin, False, fresh=0.0)
@@ -6188,6 +6248,33 @@ class Crew:
             done.append(f"extra {item} from {rec['from']} into the belt of site {rec['to_site']} "
                         f"({rec['belts']} belts)")
         return done, failed
+
+    def _move_boost(self, root: tuple, item: str, ahead: list, site) -> str | None:
+        """A source fed into a short chain past the ports that lack it gives (next to) nothing: its belt is laid again
+        to join before the chain's first tap. What was done, or None."""
+        gives: dict = {}
+        self._budget(item, gives)
+        idle = [q for q in self.links if tuple(q.get("boost_of") or ()) == tuple(root) and q.get("tap_of") is None
+                and q.get("tap_site") is None and isinstance(q.get("boost_into"), dict)
+                and gives.get(id(q), 1e9) < 0.5 * self._source_rate(tuple(q["source"]), item)
+                and not self._before_taps(q["port"], q["boost_into"])]
+        for q in idle[:3]:
+            x, y = q["source"]
+            own = {tuple(t) for name, ex, ey, d in q.get("entities", []) for t in self.w.footprint(name, ex, ey, d)}
+            for port, ln in sorted(ahead, key=lambda t: math.dist(t[0]["end"], (x, y)))[:3]:
+                plan = self._plan_link(port, [(x, y, self._source_site((x, y), item))], [], 40, False,
+                                       unblock=frozenset(own), fresh=0.0)
+                if plan is None:
+                    continue
+                self._unlink(q)
+                try:
+                    rec = self._build_link(plan, port, site, "item", None,
+                                           extra={"boost_into": ln, "boost_of": tuple(root)})
+                except BuildError:
+                    return None                       # (it gave nothing where it was: a spare source again)
+                return (f"{item} from {rec['from']} joins the belt of site {rec['to_site']} before its first tap now "
+                        f"({rec['belts']} belts): it gave nothing where it was")
+        return None
 
     boost_coal = boost_links
 
