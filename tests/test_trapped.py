@@ -132,3 +132,19 @@ def test_the_fixer_sees_a_map_and_can_order_a_dig_out():
     assert fixer.RuleFixer().diagnose(sit)["fixes"][0] == {"fix": "escape"}
     done = fixer.apply(crew, [{"fix": "escape"}], [], {}, "k")
     assert done[0].startswith("dug out") and run.taken
+
+
+def test_a_leg_that_ends_on_a_blocked_spot_is_tried_shorter():
+    """Run 20261204-125903: every walk of 204 tiles went by one spot 170 tiles on, inside a building."""
+    w = object.__new__(FreeWorld)
+    w.pos, asked = (0.0, 0.0), []
+
+    def step(x, y):
+        asked.append(round(x))
+        if round(x) == 170:
+            return False
+        w.pos = (x, y)
+        return True
+    w.doing, w._step = (lambda *_: None), step
+    w.go(204.0, 0.0)
+    assert asked == [170, 150, 204] and w.pos == (204.0, 0.0)

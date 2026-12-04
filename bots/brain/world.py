@@ -595,8 +595,10 @@ class FreeWorld(ab.World):
         if math.hypot(x - self.pos[0], y - self.pos[1]) >= 0.5:
             self.doing(f"walking to ({x:.0f}, {y:.0f})")
         while math.hypot(x - self.pos[0], y - self.pos[1]) > 180:     # one move is at most 200 tiles: walk in legs
-            d = math.hypot(x - self.pos[0], y - self.pos[1])
-            if not self._step(self.pos[0] + (x - self.pos[0]) * 170 / d, self.pos[1] + (y - self.pos[1]) * 170 / d):
+            d, (px, py) = math.hypot(x - self.pos[0], y - self.pos[1]), self.pos
+            # a leg that ends where nobody can stand: a shorter one (run 20261204-125903: the same blocked spot was
+            # tried for every far piece of a build, and each was then out of reach)
+            if not any(self._step(px + (x - px) * leg / d, py + (y - py) * leg / d) for leg in (170, 150, 120, 80)):
                 break
         self._step(x, y)
 
