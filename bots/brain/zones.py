@@ -2320,6 +2320,19 @@ class _Designer:
         return self.mem.design(spec, kit, w, d, ports_ok)
 
 
+def design_rate(des, product: str) -> float:
+    """What a design's machines make of this, a second (0: none of them makes it). A block planned for an early era's
+    rate was built as it was planned but booked at the live era's, so it never grew: stream 1204's red circuits made
+    20/min, booked at 46.8, when purple's factories came to share them and blue science fell from 10 to 3/min."""
+    from atlas.plan.data import game
+    gd, total = game(), 0.0
+    for e in des.entities:
+        if e.recipe and e.kind == "machine":
+            r = gd.recipe(e.recipe)
+            total += gd.speed(e.name) / r.energy * r.makes(product)
+    return total
+
+
 def clear_cols(fp, slot, bus, gap: int):
     """For _Designer: the columns of this slot whose branch would cross a standing bus `gap` tiles or more from every
     branch laid there. A new era's factories were drawn as if the bus were empty, and their belts ran into the
@@ -2455,10 +2468,14 @@ def _design_segment(z: Zones, n: int, kit, fp, growth: bool = False, skip: froze
             # the block stands: its own design, as it was built, in its slot (the block memory). A plan worked out
             # again after a restart, or a later era's plan, holds exactly what stands there (a copy too)
             slot, des = saved[0], saved[1]
+            rate = float(saved[2] or 0.0) if linear else 0.0
+            if rate and spec.kind == "make":
+                rate = min(rate, design_rate(des, spec.product) or rate)
+            if rate and float(spec.per_s) > 1.02 * rate:
+                targets[key] = float(spec.per_s)        # built for less: it grows toward this plan's rate
+                spec = spec.at(float(spec.per_s) / rate)
             seg.blocks.append(SegBlock(key, spec, slot, des.to_world(slot.rect, slot.side), n=n, growth=grow))
             used.add(slot.id)
-            if linear and saved[2] and float(spec.per_s) > 1.02 * float(saved[2]):
-                targets[key] = float(spec.per_s)        # built for less: it grows toward this plan's rate
             continue
         mapped = z.slot_of(smap[key]) if key in smap and not (grow or extra) else None
         if kept_slot is not None and kept_slot.id not in used:

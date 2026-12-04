@@ -85,6 +85,8 @@ def _per_machine(design, strip: _Strip, stage, kit, lanes) -> float:
     """Products a second one machine of this strip makes (atlas design.block._per_machine with the items its
     near and far inserters really pick up)."""
     from atlas.design.belts import items_at
+    from dataclasses import replace
+
     from atlas.design.block import _per_machine as per
     from atlas.plan.data import game
     r = game().recipe(stage.recipe)
@@ -94,7 +96,7 @@ def _per_machine(design, strip: _Strip, stage, kit, lanes) -> float:
             continue
         got = sorted(items_at(lanes, e.pickup()) & set(r.items_in))
         (near if e.reach == 1 else far).extend(got)
-    return per(stage, near, far, kit)
+    return per(replace(stage, machine=strip.machine.name), near, far, kit)     # (as they stand, not as today's kit has them)
 
 
 def _scaled_spec(spec, f: float):
