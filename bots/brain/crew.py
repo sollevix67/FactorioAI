@@ -1451,7 +1451,7 @@ class Crew:
         column of its own whose foot is a few belts from the head port. A field routed to the head on its own
         (head_auto) falls back to today's placement when neither fits; the keys are dropped from p then, so the
         built site says what was really planned."""
-        from . import outposts
+        from . import outposts, zones
         if p.get("join_column") is not None:
             why = self._probe_join(p, tuple(start), set(taken))
             if why is None:
@@ -1465,11 +1465,11 @@ class Crew:
             if why is None or not p.get("head_auto"):
                 return why, at
             self.log(f"[crew] outpost probe: no column beside the bus head ({why}): placed as before")
-            near = list(p["column_near"])
             for k in ("column_near", "for_head", "head_auto"):
                 p.pop(k, None)
-            return self._probe_column(p, head, start, taken, drills, near=near)
-        return self._probe_column(p, head, start, taken, drills)
+        hit = zones.head_port_for(self, outposts.PRODUCT.get(p["resource"]))
+        near = list(hit[1].get("approach") or hit[1]["end"]) if hit is not None else None
+        return self._probe_column(p, head, start, taken, drills, near=near)
 
     def _probe_column(self, p: dict, head: tuple, start: tuple, taken: set, drills: int, at_head: bool = False,
                       near: list | None = None):
