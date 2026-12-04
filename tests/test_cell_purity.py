@@ -160,3 +160,27 @@ def test_gap_audit_never_bridges_into_an_output_line_tail():
             return {(int(x // 1), int(y // 1))}
 
     assert gaps.holes(GW(), s, keep) == []
+
+
+def test_a_bus_tap_clogged_by_other_items_is_found_and_cleaned(monkeypatch):
+    """Stream 1204: gears and stone on a circuit tap, an advanced-circuit factory idle beside a full bus."""
+    from types import SimpleNamespace as NS
+
+    from brain import gaps, purity
+    belts = {(0, y): {"name": "transport-belt", "x": 0.5, "y": y + 0.5, "direction": "north",
+                      "lanes": [{"stone": 4} if y < 5 else {"electronic-circuit": 4}, {}]} for y in range(8)}
+    port = {"item": "electronic-circuit", "end": [0, 5], "bus_tap": True}
+    site = NS(id=88, params={"item": "advanced-circuit", "ports": [port]}, health={"item_ingredient_shortage": 5})
+    tags = {(0, y): ("branch", "L1", ("electronic-circuit", "sink", (0, 5))) for y in (5, 6, 7)}
+    done = []
+    w = NS(pickup=lambda *a: done.append(a) or True, place=lambda *a: None, footprint=lambda *a: set())
+    crew = NS(zones=NS(steady_bus=NS(tags=tags)), w=w, base=NS(of=lambda k: [site], get=lambda i: site),
+              kn=NS(recipes={"advanced-circuit": {"ingredients": [{"name": "copper-cable"}]}},
+                    recipe_for=lambda i: i))
+    monkeypatch.setattr(purity, "look_belts", lambda c, tiles: {t: belts[t] for t in tiles})
+    monkeypatch.setattr(gaps, "_site_belts", lambda s: [((0, y), None) for y in range(5)])
+    assert [a["fix"]["item"] for a in purity.tap_check(crew)] == ["electronic-circuit"]
+    assert purity.purge_taps(crew, 88, "electronic-circuit") and len(done) == 5
+    for y in range(5):
+        belts[(0, y)]["lanes"] = [{"electronic-circuit": 4}, {"copper-cable": 4}]
+    assert purity.tap_check(crew) == []

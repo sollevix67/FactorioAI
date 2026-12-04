@@ -109,6 +109,7 @@ def check(crew) -> list[dict]:
                            "fix": {"do": "purge", "site": ln["to_site"], "item": ln["item"]}})
     try:
         alerts.extend(cell_check(crew))
+        alerts.extend(tap_check(crew))
     except Exception:  # noqa: BLE001 - a stub crew: no verdict inside sites
         pass
     crew._purity_alerts = alerts
@@ -197,6 +198,9 @@ def purge(crew, site_id, item: str | None = None) -> str:
     lns = [ln for ln in getattr(crew, "links", []) or []
            if ln.get("to_site") == site_id and (item is None or ln.get("item") == item) and ln.get("steps")]
     if not lns:
+        tap = purge_taps(crew, site_id, item)
+        if tap:
+            return tap
         raise BuildError(f"no belt link{' of ' + item if item else ''} into site {site_id}")
     notes = []
     for ln in lns:
@@ -242,6 +246,77 @@ def purge(crew, site_id, item: str | None = None) -> str:
             done + [f"{len(dirty)} belt(s) cleaned" if dirty else "no foreign items left on it"]) + (
             cause if dirty else ""))
     crew._purity_at = -1e9                           # look again soon: did it hold?
+    return " | ".join(notes)
+
+
+# ------------------------------------------------------------------ the bus's taps
+def _tap_dirt(crew, site) -> list[tuple[dict, list]]:
+    """Each port of the site a bus tap feeds whose belt, from the tap on into the site, holds what the site never takes:
+    (port, its dirty belts, upstream first). Stream 1204: the second bus lay left gears, engine units and stone on an
+    advanced-circuit factory's circuit tap, and it stood idle beside a full bus."""
+    from .gaps import _site_belts
+    tags = (getattr(getattr(crew, "zones", None), "__dict__", {}).get("steady_bus") or _NONE).__dict__.get("tags") or {}
+    ports = [pt for pt in site.params.get("ports") or [] if pt.get("bus_tap") and pt.get("item")]
+    if not tags or not ports:
+        return []
+    ends = {(pt["item"], "sink", tuple(pt["end"])) for pt in ports}
+    branch: dict = {}
+    for t, tag in tags.items():
+        if tag[0] == "branch" and tag[2] in ends:
+            branch.setdefault(tag[2], []).append(t)
+    seen = look_belts(crew, [t for ts in branch.values() for t in ts] + [t for t, _ in _site_belts(site)])
+    takes, todo = {pt["item"] for pt in ports}, [site.params.get("item")]
+    while todo:                                        # what its machines make on the way to its product
+        it = todo.pop()
+        if it and (it not in takes or it == site.params.get("item")):
+            takes.add(it)
+            rec = crew.kn.recipes.get(crew.kn.recipe_for(it) or "") or {}
+            todo += [i["name"] for i in rec.get("ingredients", []) if i["name"] not in takes]
+    out = []
+    for pt in ports:
+        own = branch.get((pt["item"], "sink", tuple(pt["end"])), [])
+        line = max((_line(seen, t) for t in own if t in seen), key=len, default=[])
+        dirty = [seen[t] for t in line
+                 if any(k != pt["item"] if t in own else k not in takes for k in lane_items(seen[t]))]
+        if sum(n for e in dirty for k, n in lane_items(e).items() if k != pt["item"]) >= MIN_FOREIGN:
+            out.append((pt, dirty))
+    return out
+
+
+class _NONE:
+    """No bus."""
+
+
+def tap_check(crew) -> list[dict]:
+    """Urgent alerts for starving factories whose bus tap is clogged."""
+    alerts = []
+    for site in crew.base.of("factory"):
+        if not any(site.health.get(k) for k in ("item_ingredient_shortage", "no_ingredients")):
+            continue
+        for pt, dirty in _tap_dirt(crew, site):
+            alerts.append({"level": "urgent", "key": f"tap-foreign-{site.id}-{pt['item']}", "site": site.id,
+                           "what": f"site {site.id} ({site.params.get('item')}) starves beside a full bus: {len(dirty)} "
+                                   f"belts of its {pt['item']} tap hold other items, which nothing there takes",
+                           "fix": {"do": "purge", "site": site.id, "item": pt["item"]}})
+    return alerts
+
+
+def purge_taps(crew, site_id, item: str | None = None) -> str:
+    """Take up and lay again the dirty belts of a site's bus taps (what is on a belt comes along)."""
+    site, notes = crew.base.get(site_id), []
+    for pt, dirty in _tap_dirt(crew, site) if site is not None else []:
+        if item is not None and pt["item"] != item:
+            continue
+        n = 0
+        for e in dirty:
+            if not e["name"].endswith("transport-belt"):
+                continue
+            d = e.get("direction", "north")
+            if crew.w.pickup(e["name"], e["x"], e["y"], d):
+                crew.w.place(e["name"], e["x"], e["y"], d, crew.w.footprint(e["name"], e["x"], e["y"], d))
+                n += 1
+        notes.append(f"{pt['item']} tap into site {site_id}: {n} belt(s) cleaned")
+    crew._purity_at = -1e9                             # look again soon: did it hold?
     return " | ".join(notes)
 
 
