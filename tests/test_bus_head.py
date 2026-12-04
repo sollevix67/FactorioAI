@@ -78,7 +78,9 @@ def test_plates_that_stand_unused_on_the_heads_belt_bring_no_new_field():
     _fed_by(crew, pt, got)
     crew.w.stats = {"items": {"iron-plate": {"made_per_min": 0.2 * got}}}
     assert zones.head_supply(crew, 1, 200.0) == "" and not crew.urgent
+    assert "unused" in zones.field_not_needed(crew, "iron-plate")            # one queued earlier is dropped too
     crew.w.stats = {"items": {"iron-plate": {"made_per_min": got}}}          # all of it is used: more helps
+    assert zones.field_not_needed(crew, "iron-plate") is None
     assert zones.head_supply(crew, 1, 200.0) and crew.urgent
 
 

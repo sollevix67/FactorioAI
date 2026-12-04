@@ -1646,6 +1646,9 @@ class Crew:
         bus = self.bus_superseded(goal) if hasattr(self, "bus_superseded") else None
         if bus is not None:
             return bus                                # even forced: the bus makes it now, a move only duplicates it
+        if goal.get("for_head"):
+            from . import zones
+            return zones.field_not_needed(self, goal["for_head"])
         if goal.get("do") != "replace" or goal.get("force") or goal.get("early") or goal.get("electric"):
             return None                               # (an electric furnace swap is an upgrade, never a move)
         site = self.base.get(goal.get("site"))

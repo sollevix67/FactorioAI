@@ -4898,6 +4898,16 @@ def backs_up(crew, item: str, got: float) -> bool:
     return made is not None and made < HEAD_USED * got
 
 
+def field_not_needed(crew, item: str) -> str | None:
+    """Why a field queued for the bus head is not built after all (asked as it is about to start), or None."""
+    found = head_port_for(crew, item)
+    if found is None or not found[1].get("fed"):
+        return None
+    got = head_got(crew, found[1])
+    return (f"{item} stands unused on the belts to the bus head: no new field for it"
+            if backs_up(crew, item, got) else None)
+
+
 def head_supply(crew, n: int, now: float | None = None) -> str:
     """Plates into the head. Every head port, fed or not, is weighed by what its belt really brings (head_got)
     against what the blocks that stand take; one short of HEAD_FULL gets, sized to what the era takes (head_want):
