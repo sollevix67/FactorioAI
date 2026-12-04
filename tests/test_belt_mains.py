@@ -269,3 +269,13 @@ def test_a_short_chain_is_never_boosted_from_its_own_belts():
     crew._source_rate = lambda root, item: 5.0        # its ports take 10
     crew._tap_fits = lambda *a: True
     assert crew._belt_taps("iron-plate", b, 5) and crew._boost_taps("iron-plate", (-1.5, 0.5), b) == []
+
+
+def test_a_short_chain_is_boosted_only_from_belts_with_some_to_spare():
+    crew, b, _port = _iron_scene()
+    other = {"source": (50.5, 0.5), "item": "iron-plate"}
+    crew._belt_taps = lambda *a: [((50, 0), other)]
+    crew._budget = lambda item=None: {(-1.5, 0.5): [40.0, 10.0], (50.5, 0.5): [28.0, 30.0]}
+    assert crew._boost_taps("iron-plate", (-1.5, 0.5), b) == []
+    crew._budget = lambda item=None: {(-1.5, 0.5): [40.0, 10.0], (50.5, 0.5): [5.0, 30.0]}
+    assert crew._boost_taps("iron-plate", (-1.5, 0.5), b)

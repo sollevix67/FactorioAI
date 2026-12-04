@@ -6198,14 +6198,21 @@ class Crew:
         the bus head got 60 iron a minute of the 130 it takes while a line 15 tiles off had 96 a minute to spare;
         only sources with no link at all counted as spare (the nearest was 300 tiles off), so the boost never
         found a route and green science ran at 2.7 a minute for 300 game minutes."""
-        load, supply = self._budget(item).get(tuple(root)) or [0.0, 0.0]
+        budget = self._budget(item)
+        load, supply = budget.get(tuple(root)) or [0.0, 0.0]
         short = load - supply
         if short <= 0.5:
             return []
         try:
-            taps = self._belt_taps(item, site, min(short, self.BOOST_TAP_MIN))
-            # never a branch of the short chain itself: that is more belts and no more coal (run 91c7a1 laid six)
-            return [t for t in taps if self._owner_root(t[1], item) != tuple(root)]
+            need = min(short, self.BOOST_TAP_MIN)
+
+            def gives(owner) -> bool:
+                # never a branch of the short chain itself: that is more belts and no more coal (run 91c7a1 laid
+                # six). Nor a belt with nothing to spare itself: map 828074920 tapped one coal belt for another 20
+                # times, and the tapped belt's own furnaces ran dry
+                src = self._owner_root(owner, item)
+                return src is not None and src != tuple(root) and self._left(budget, src, item) >= need - 0.5
+            return [t for t in self._belt_taps(item, site, need) if gives(t[1])]
         except Exception:  # noqa: BLE001 - a stub crew without lines
             return []
 
