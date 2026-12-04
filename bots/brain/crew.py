@@ -8359,10 +8359,31 @@ class Crew:
                 for held in self.storage_held.values():
                     for k, v in held.items():
                         stock[k] = stock.get(k, 0) + v
+                for s in self._bus_makers():           # ... and what its makers hold (from_machines)
+                    stock[s.params["item"]] = stock.get(s.params["item"], 0) + 2 * s.health.get("full_output", 0)
                 return not self.kn.kit_plan({item: n}, stock).blocked
             return not self.kn.kit_plan({item: n - have}, self.w.inventory, supplied=self.ready_items()).blocked
         except Exception:  # noqa: BLE001 - cannot tell: say no rather than fail a build on it
             return False
+
+    def _bus_makers(self, item: str | None = None) -> list[Site]:
+        """Factories whose product only machines make and only the bus carries (engine units, for one)."""
+        return [s for s in self.base.of("factory") if s.params.get("item") and not s.chests
+                and item in (None, s.params["item"]) and self.kn.recipe_for(s.params["item"], hand=True) is None]
+
+    def from_machines(self, item: str, n: int) -> int:
+        """Up to n of a machine-only item, out of the machines that make it: no hand crafts it and no chest holds it.
+        Stream 1204: every yellow science workshop's water line wanted 2 pumps, with 12 engine units in the machines."""
+        got = 0
+        for s in self._bus_makers(item):
+            for name, x, y, _ in s.entities:
+                if got >= n:
+                    break
+                if name.startswith("assembling-machine"):
+                    got += self.w.extract(x, y, item, n - got)
+        if got:
+            self.log(f"[crew] took {got} {item} out of the machines that make it")
+        return got
 
     def _power_pumps(self, site: Site) -> list[str]:
         """Power every pump on a site's long pipe line (an unpowered pump passes no fluid at all). Returns what
@@ -8940,6 +8961,9 @@ class Crew:
             base, own = None, {}
         for attempt in range(4):
             plan = self.kn.kit_plan(kit, self.w.inventory, extra=extra and attempt == 0, supplied=self.ready_items())
+            if plan.blocked and sum(self.from_machines(i, plan.raw[i]) for i in plan.blocked):
+                plan = self.kn.kit_plan(kit, self.w.inventory, extra=extra and attempt == 0,
+                                        supplied=self.ready_items())
             if plan.blocked:
                 raise BuildError(f"cannot hand-craft {', '.join(plan.blocked)}")
             if not plan.raw:

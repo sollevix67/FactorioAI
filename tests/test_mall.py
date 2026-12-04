@@ -228,3 +228,17 @@ def test_bus_made_parts_are_not_within_reach():
     assert not c.can_obtain("electric-furnace", 8) and c.can_obtain("stone-furnace", 8)
     c.storage_held = {(0, 0): {"advanced-circuit": 40}}
     assert c.can_obtain("electric-furnace", 8)
+
+
+def test_engine_units_for_pumps_come_out_of_the_machines_that_make_them():
+    kn = _kn()
+    kn.learn_research(list(kn.techs))
+    c = _crew(kn, {(5.5, 5.5): {"engine-unit": 4}})
+    c.w.inventory = {"steel-plate": 50, "iron-plate": 50, "pipe": 20}
+    c.zones = SimpleNamespace(live=lambda: True)
+    assert not c.can_obtain("pump", 2)
+    s = c.base.add(Site("factory", {"item": "engine-unit", "slot": "make-5"}, (5, 5)))
+    s.entities, s.health = [("assembling-machine-2", 5.5, 5.5, "north")], {"full_output": 1}
+    assert c.can_obtain("pump", 2)
+    c._make({"pump": 2})
+    assert c.w.inventory["pump"] == 2 and c.w.chests[(5.5, 5.5)]["engine-unit"] == 2
