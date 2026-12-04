@@ -3877,6 +3877,8 @@ class Crew:
             # each time and paused the goal in hand)
             raise BuildError(f"no {item} went into site {site.id} ({site.kind}): its chest or burners could not be "
                              f"reached or took nothing ({self.w.inventory.get(item, 0)} on hand)")
+        # no longer cold until a patrol says so: stream run 1204 fed the same two furnaces 20 times over on an old look
+        site.health.pop("no_fuel", None)
         return f"fed {put} {item} into site {site.id} ({site.kind})"
 
     def burner_drills(self, resource: str | None = None) -> int:

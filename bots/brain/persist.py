@@ -140,6 +140,8 @@ def restore(data: bytes, crew, world, strategist=None, supervisor=None, watchdog
             continue
         for k, v in (snap.get(part) or {}).items():
             setattr(obj, k, v)
+    for f in (getattr(crew, "_link_fails", None) or {}).values():
+        f["minute"] = -1000.0                          # tried again now: the new code may know a route
     kn = getattr(world, "kn", None)
     if kn is not None and snap.get("researched") and hasattr(kn, "learn_research"):
         kn.learn_research(snap["researched"])
