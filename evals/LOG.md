@@ -8,6 +8,33 @@ One entry per change that was measured, newest first. Each entry gives:
 
 Keep entries short; the numbers are in results.jsonl.
 
+## 2026-12-05: evals on the stream code (label `stream-1204`, commit a81dc00, profile rules)
+
+The stream's code (`next-fixes`) against `main`'s baselines: `baseline-1201` for the saves and boots, `old-bus` for the
+full games. New suites `from-saves` and `fresh` split the ladder by how a game starts (same bars and budgets): the
+arena allows 30 fresh games in 24 hours, and yesterday used them up.
+
+**Fresh full games, 600 min: much better.** All three reach the blue target (blue at 5 a minute or more for 30 min),
+at minutes 302, 342 and 433. Points 6480, 4980 and 6480, against 780, 2080 and 0 for `old-bus`. Purple is made on
+two maps. Rates for the last 30 min (red / green / blue): 828074920 6.5 / 3.3 / 7.5, 315719412 20.4 / 15.6 / 6.7,
+757466790 5.5 / 2.2 / 1.5. No row passes, because each has 1 to 3 "teardowns". Every one of those is a mine removed
+from mined-out ground, or a hand-fed mine replaced by a belt-fed one. None is a working block. The scorer counts every
+`force` goal; changing that needs the user's OK.
+
+**Boots:** 0/2 for both versions. 315719412 reaches red 5 a minute at 95.5 (the baseline never did), and fails on 2
+teardowns of the same kind.
+
+**From saves (all old-bus worlds): same pass rate (0), longer dead science.** red-to-green on red-3682a2 is better (green
+27 a minute against 8.5, nothing dead). green-to-plastic on green-3682a2 now makes plastic (18.6 a minute) but green is
+dead 162 min, against 57. blue-chain is 0/3 on both, with green dead 226 min on plastics-3682a2, against 114. The cause in
+that game: at the era change the zones rework removes the working circuit block (site 31) to rebuild it on the new
+segment, whose head gets no plates yet ("the bus head takes 162 copper-plate/min and gets 0"). So there are no circuits and
+no green. Only old-bus worlds take this path; new worlds keep their blocks.
+
+`compare baseline-1201 stream-1204`: worse somewhere (dead science on the old saves). `compare old-bus stream-1204`: no worse.
+**Decision:** the user's (main stays on the old code until then). These checkpoints are all from the old bus layout and should be
+replaced by steady-bus checkpoints from these fresh games (`evals scan` on the three runs).
+
 ## 2026-12-04 (evening): live on stream from a fresh world, fixed while it played (run 20261204-125903-4a3b00)
 
 The user's rule for today: stream it, and fix, resume or restart what goes wrong until 21:00. **No eval backs these

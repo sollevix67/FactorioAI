@@ -7,6 +7,7 @@ Every minute is a game minute from the eval's start. "pass" = passes / evals.
 
 | batch (label @ commit) | date | boot | red-to-green | green-to-plastic | blue-chain | full |
 |---|---|---|---|---|---|---|
+| stream-1204 @ a81dc00 | 2026-12-05 | 0/2, dead 53.2 | 0/2, dead 109.7 | 0/3, dead 209.2 | 0/3, dead 225.6 | 0/3, 6480 pts, dead 49.5 |
 | purple-7 @ 4ec7102 | 2026-12-04 |  |  |  | 0/1, dead 138.8 |  |
 | purple-6 @ 59ec042 | 2026-12-04 |  |  |  | 0/1, dead 181.5 |  |
 | purple-5 @ 8de8928 | 2026-12-04 |  |  |  | 0/1, dead 38.4 |  |
@@ -21,7 +22,6 @@ Every minute is a game minute from the eval's start. "pass" = passes / evals.
 | steady-final @ c67b486 | 2026-12-04 | 0/2 | 0/2, dead 123.4 | 0/3, dead 209 | 0/3, dead 167.2 |  |
 | final-oil @ c67b486 | 2026-12-04 |  |  |  | 0/1, dead 11.7 |  |
 | steady-bus-25 @ f524b27 | 2026-12-04 |  |  |  | 0/3, dead 19.8 |  |
-| steady-bus-24 @ b6afb6a | 2026-12-04 |  |  |  | 0/1 |  |
 
 ## Profile: full
 
@@ -41,6 +41,19 @@ Every minute is a game minute from the eval's start. "pass" = passes / evals.
 
 | started | scenario | where | profile | batch | status | pass | to target | end rates /min | dead min | failed-goal min | $ |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-05T06:20 | full | seed 828074920 | rules | stream-1204 @ a81dc00 | done | no | 302.5 | red 6.5, green 3.3, blue 7.5, purple 0.3, plastic-bar 65.2 | purple 49.5 | 76.3 | 0.0 |
+| 2026-12-05T06:20 | full | seed 315719412 | rules | stream-1204 @ a81dc00 | done | no | 341.7 | red 20.4, green 15.6, blue 6.7, purple 1.3, plastic-bar 44 | red 30, green 30, blue 18.7 | 64.2 | 0.0 |
+| 2026-12-05T06:19 | full | seed 757466790 | rules | stream-1204 @ a81dc00 | done | no | 433.3 | red 5.5, green 2.2, blue 1.5, plastic-bar 15.9 | red 24.8 | 59.9 | 0.0 |
+| 2026-12-05T06:19 | boot | seed 828074920 | rules | stream-1204 @ a81dc00 | done | no |  | red 1.4 | red 53.2 | 38.6 | 0.0 |
+| 2026-12-05T06:19 | boot | seed 315719412 | rules | stream-1204 @ a81dc00 | done | no | 95.5 | red 23.8, green 5.3 |  | 0.4 | 0.0 |
+| 2026-12-05T00:38 | blue-chain | plastics-148b5e | rules | stream-1204 @ a81dc00 | done | no |  | red 21.1, green 0, plastic-bar 0 | red 35.8, green 62.3 | 49.1 | 0.0 |
+| 2026-12-05T00:38 | blue-chain | plastics-3682a2 | rules | stream-1204 @ a81dc00 | done | no |  | red 17.5, green 0, plastic-bar 17.6 | green 225.6 | 45.2 | 0.0 |
+| 2026-12-05T00:38 | blue-chain | plastics-d1de4b | rules | stream-1204 @ a81dc00 | done | no |  | red 0, green 0 | red 199.6, green 185.4 | 86.6 | 0.0 |
+| 2026-12-05T00:37 | green-to-plastic | green-148b5e | rules | stream-1204 @ a81dc00 | done | no |  | red 0, green 0 | red 65.2, green 82.1 | 15.7 | 0.0 |
+| 2026-12-05T00:37 | green-to-plastic | green-3682a2 | rules | stream-1204 @ a81dc00 | done | no | 128.9 | red 17.2, green 0, plastic-bar 18.6 | green 162.2 | 25.2 | 0.0 |
+| 2026-12-05T00:37 | green-to-plastic | green-d1de4b | rules | stream-1204 @ a81dc00 | done | no |  | red 0, green 0 | red 209.2, green 200.1 | 15.8 | 0.0 |
+| 2026-12-05T00:36 | red-to-green | red-3682a2 | rules | stream-1204 @ a81dc00 | done | no | 74.3 | red 38.5, green 27.4 |  | 3.7 | 0.0 |
+| 2026-12-05T00:36 | red-to-green | red-d1de4b | rules | stream-1204 @ a81dc00 | done | no | 35.8 | red 0, green 0 | red 109.7, green 95.9 | 31.7 | 0.0 |
 | 2026-12-04T16:41 | blue-chain | steady-blue328 | rules | purple-7 @ 4ec7102 | done | no | 32.3 | red 0, green 0, blue 0, purple 0, plastic-bar 0 | red 136.4, green 130.3, blue 138.8, purple 123.8 | 43.6 | 0.0 |
 | 2026-12-04T15:54 | blue-chain | steady-blue328 | rules | purple-6 @ 59ec042 | done | no | 30.1 | red 0, green 0, blue 0, purple 0, plastic-bar 0 | red 176.6, green 173.9, blue 181.5, purple 145 | 19.0 | 0.0 |
 | 2026-12-04T15:16 | blue-chain | steady-blue328 | rules | purple-5 @ 8de8928 | stopped | no | 31.9 | red 5.7, green 6, blue 15.9, plastic-bar 75.8 | red 38.4, green 34.8, blue 17.7 | 42.0 | 0.0 |
@@ -53,16 +66,3 @@ Every minute is a game minute from the eval's start. "pass" = passes / evals.
 | 2026-12-04T12:18 | blue-chain | steady-oilcheck828 | rules | final-oil-4 @ c67b486 | done | no | 96.8 | red 10.2, green 10.2, blue 10.2, plastic-bar 40.7 | red 27.8, green 27.8, blue 14.7 | 13.3 | 0.0 |
 | 2026-12-04T12:04 | blue-chain | steady-oilcheck828 | rules | final-oil-3 @ c67b486 | stopped | no |  | red 18, green 18 |  | 0 | 0.0 |
 | 2026-12-04T11:56 | blue-chain | steady-oilcheck828 | rules | final-oil-2 @ c67b486 | stopped | no |  | red 20, green 20 |  | 0 | 0.0 |
-| 2026-12-04T11:23 | blue-chain | plastics-148b5e | rules | steady-final @ c67b486 | done | no |  | red 31.3, green 0 | red 51.1, green 105.8 | 37.7 | 0.0 |
-| 2026-12-04T11:23 | blue-chain | plastics-3682a2 | rules | steady-final @ c67b486 | done | no |  | red 17.5, green 1.6, plastic-bar 0 | red 14, green 128.1 | 161.2 | 0.0 |
-| 2026-12-04T11:22 | blue-chain | plastics-d1de4b | rules | steady-final @ c67b486 | done | no |  | red 0, green 0 | red 167.2, green 102.4 | 123.0 | 0.0 |
-| 2026-12-04T11:22 | green-to-plastic | green-148b5e | rules | steady-final @ c67b486 | done | no |  | red 0, green 0 | red 142.8, green 149.3 | 48.3 | 0.0 |
-| 2026-12-04T11:22 | green-to-plastic | green-3682a2 | rules | steady-final @ c67b486 | done | no |  | red 20, green 0 | green 130.4 | 11.1 | 0.0 |
-| 2026-12-04T11:21 | blue-chain | steady-oilcheck828 | rules | final-oil @ c67b486 | stopped | no |  | red 12, green 12.6 | red 11.7, green 11.7 | 12.4 | 0.0 |
-| 2026-12-04T11:21 | green-to-plastic | green-d1de4b | rules | steady-final @ c67b486 | done | no |  | red 0, green 0 | red 209, green 209 | 115.0 | 0.0 |
-| 2026-12-04T11:21 | red-to-green | red-3682a2 | rules | steady-final @ c67b486 | done | no | 86.8 | red 14.9, green 16.9 | green 13.5 | 13.7 | 0.0 |
-| 2026-12-04T11:21 | boot | seed 828074920 | rules | steady-final @ c67b486 | no_start | no |  |  |  |  |  |
-| 2026-12-04T11:21 | red-to-green | red-d1de4b | rules | steady-final @ c67b486 | done | no | 37.3 | red 0, green 0 | red 123.4, green 109 | 27.2 | 0.0 |
-| 2026-12-04T11:21 | boot | seed 315719412 | rules | steady-final @ c67b486 | no_start | no |  |  |  |  |  |
-| 2026-12-04T09:15 | blue-chain | steady-e7ee81 | rules | steady-bus-25 @ f524b27 | stopped | no |  | red 18.8, green 18.8 |  | 3.6 | 0.0 |
-| 2026-12-04T09:15 | blue-chain | steady-ad757 | rules | steady-bus-25 @ f524b27 | stopped | no |  | red 11.1, green 16.8, plastic-bar 3.5 | red 19.8, green 19.8 | 33.3 | 0.0 |
