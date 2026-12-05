@@ -7,7 +7,7 @@
 - **Cartographie :** génération locale de Graphify, puis requête fructueuse sur les points d’entrée de l’arène, du bot et des évaluations. Voir [le graphe](graphify-out/graph.html), [le rapport Graphify](graphify-out/GRAPH_REPORT.md) et [les données interrogeables](graphify-out/graph.json).
 - **Validation hors ligne :** 140 tests passent, 37 sont ignorés faute du sous-module Atlas et 1 échoue sous Python 3.13.17 sur Windows. Le [test de refus HTTP du moniteur](tests/test_save_resume.py#L160) reçoit parfois une fermeture de connexion (`WinError 10054`) au lieu du statut `403` attendu : 4 échecs sur 6 répétitions isolées.
 - **Vérifications ciblées :** des données synthétiques ont confirmé les deux faux positifs des évaluations, la sélection d’une sauvegarde incomplète et l’absence de portée calculée pour le charbon du pétrole. Un appel direct au modèle Pydantic a confirmé le rejet des souterrains rapides et express. Les autres constats reposent sur la lecture des chemins d’exécution et de leurs tests.
-- **Publication :** la passation et les livrables Graphify sont dans un commit local ; les caches restent ignorés. Le push sur `origin/main` a été refusé par GitHub (`403`, pas de droit d’écriture pour le compte configuré). Il reste à publier le commit depuis un compte autorisé.
+- **Publication :** après le refus de GitHub sur `origin/main` (`403`), la publication de l’audit est dirigée vers `sollevix67/FactorioAI:main`. L’accès en écriture et la base `85a1df8` du fork ont été vérifiés ; le remote `origin` reste inchangé. Les caches Graphify restent ignorés.
 
 ### Architecture et charge visée
 
