@@ -34,3 +34,5 @@ L’[arène Python](arena/cli.py) pilote un simulateur ou Factorio dans Docker. 
 **Verdict :** rendre les évaluations fiables avant de mesurer les corrections, puis débloquer l’alimentation du pétrole et sécuriser la reprise des longues parties.
 
 **Non vérifié :** le sous-module Atlas n’est pas initialisé ; pas de partie réelle, de test Docker/RCON, de direct OBS/YouTube ni d’appel à un modèle. Aucune correction fonctionnelle n’a été appliquée.
+
+**Suivi Git :** ajout de `docker/config/server-whitelist.json` à `.gitignore`, à publier sur `sollevix67/FactorioAI:main`. Le fichier étant déjà versionné, la règle ne le retire pas du suivi. Sa modification locale reste hors du commit et il ne figure pas dans le graphe Graphify.

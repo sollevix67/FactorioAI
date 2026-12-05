@@ -16,3 +16,4 @@ media/
 
 # evals: per-worker game slots, written by `python -m evals`
 config/eval-worker*.yaml
+docker/config/server-whitelist.json
